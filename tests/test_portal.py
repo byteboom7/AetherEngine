@@ -26,7 +26,7 @@ pytestmark = pytest.mark.slow
 def models_dir(model_path, tmp_path) -> Path:
     folder = tmp_path / "models"
     folder.mkdir()
-    shutil.copy(model_path, folder / "model.txt")
+    shutil.copy(model_path, folder / "model.joblib")
     (folder / "requirements.txt").write_text("numpy\n")  # not a model: must not be listed
     return folder
 
@@ -45,7 +45,7 @@ async def _wait_done(http: httpx.AsyncClient, exp_id: str, timeout: float = 30) 
 
 
 REPLAY = {
-    "mode": "replay", "security_id": 1333, "model": "model.txt", "days": [SESSIONS[0].isoformat()],
+    "mode": "replay", "security_id": 1333, "model": "model.joblib", "days": [SESSIONS[0].isoformat()],
     "starting_capital": 200_000, "trade_size": 50_000, "hold_seconds": 3, "latency_ms": 100,
 }
 
@@ -57,7 +57,7 @@ def test_replay_experiment_end_to_end(recorded_dir, models_dir, tmp_path):
         manager = ExperimentManager(ExperimentStore(store_dir), recorded_dir, models_dir)
         async with _client(create_app(manager)) as http:
             meta = (await http.get("/api/meta")).json()
-            assert meta["models"] == ["model.txt"]
+            assert meta["models"] == ["model.joblib"]
             assert {s["date"] for s in meta["sessions"]} == {d.isoformat() for d in SESSIONS}
             assert meta["live"]["available"] is False
             assert meta["defaults"]["signal_threshold"] == 0.7
@@ -191,7 +191,7 @@ def test_portal_cli_serves_and_shuts_down(recorded_dir, models_dir, tmp_path):
 
     page, meta, code, out = asyncio.run(scenario())
     assert page.status_code == 200 and "Paper Trading Lab" in page.text
-    assert meta["models"] == ["model.txt"]
+    assert meta["models"] == ["model.joblib"]
     assert code == 0, out
     assert "Paper trading lab at" in out
 

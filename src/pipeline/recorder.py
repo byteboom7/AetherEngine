@@ -59,8 +59,9 @@ class ParquetRecorder:
         buf.recv_ns.append(recv_ns)
         buf.segment.append(book.exchange_segment)
         buf.security_id.append(book.security_id)
-        # Copies: the book's arrays are overwritten in place on the next update.
-        buf.features.append(features.copy())
+        # Copies: the book's arrays are overwritten in place on the next update. Only the
+        # snapshot features are stored; history features are re-derived from these rows.
+        buf.features.append(features[: len(FEATURE_NAMES)].copy())
         buf.books["bid_px"].append(book.bid_px.copy())
         buf.books["bid_qty"].append(book.bid_qty.copy())
         buf.books["ask_px"].append(book.ask_px.copy())

@@ -4,15 +4,16 @@ import io
 import shutil
 from datetime import date, datetime, time
 
-import lightgbm as lgb
+import joblib
 import numpy as np
 import polars as pl
 import pytest
 from rich.console import Console
+from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import balanced_accuracy_score
 
-from src.features.calculator import FEATURE_INDEX as F
-from src.features.calculator import FEATURE_NAMES, MODEL_FEATURES
+from src.features.calculator import FEATURE_NAMES, LIVE_FEATURE_NAMES, MODEL_FEATURES
+from src.features.history import add_history
 from src.features.orderbook import OrderBook
 from src.inference.predictor import SignalPredictor
 from src.pipeline.recorder import IST, ParquetRecorder
@@ -49,7 +50,7 @@ def test_recorder_splits_a_buffer_spanning_midnight(tmp_path):
 
 @pytest.mark.slow
 def test_labels_match_brute_force(recorded_dir):
-    cfg = TrainConfig(data_dir=recorded_dir, model_path=recorded_dir / "unused.txt")
+    cfg = TrainConfig(data_dir=recorded_dir, model_path=recorded_dir / "unused.joblib")
     raw = load_recordings(recorded_dir)
     labeled = add_labels(raw, cfg)
     recv, mids = raw["recv_ns"].to_numpy(), raw["mid_price"].to_numpy()
@@ -65,12 +66,13 @@ def test_labels_match_brute_force(recorded_dir):
 
 
 @pytest.mark.slow
-def test_predictor_matches_raw_booster(model_path, recorded_dir):
+def test_predictor_matches_sklearn_model(model_path, recorded_dir):
     predictor = SignalPredictor(model_path, threshold=0.70)
-    x = pl.read_parquet(sorted(recorded_dir.rglob("*.parquet"))[-1]).select(FEATURE_NAMES).to_numpy()[:200]
+    frame = add_history(pl.read_parquet(sorted(recorded_dir.rglob("*.parquet"))[-1])).head(500)
+    x = frame.select(LIVE_FEATURE_NAMES).to_numpy()
     ours = np.array([[p.p_down, p.p_flat, p.p_up] for p in map(predictor.predict_proba, x)])
-    reference = lgb.Booster(model_file=str(model_path)).predict(x[:, [F[n] for n in MODEL_FEATURES]])
-    assert np.allclose(ours, reference)
+    reference = joblib.load(model_path)["model"].predict_proba(frame.select(MODEL_FEATURES).to_numpy())
+    assert np.allclose(ours, reference, rtol=0, atol=1e-12)
     assert np.allclose(ours.sum(axis=1), 1.0)
     signals = {predictor.predict_proba(row).signal for row in x}
     assert signals <= {"LONG", "SHORT", "FLAT"}
@@ -81,32 +83,30 @@ def test_model_learns_planted_signal_out_of_sample(recorded_dir, tmp_path):
     """Train on day 1 only (single-session 13:00 split path), score on unseen day 2."""
     day1 = tmp_path / "day1"
     shutil.copytree(recorded_dir / SESSIONS[0].isoformat(), day1 / SESSIONS[0].isoformat())
-    model = tmp_path / "day1.txt"
+    model = tmp_path / "day1.joblib"
     train(TrainConfig(data_dir=day1, model_path=model), Console(file=io.StringIO()))
 
     cfg = TrainConfig(data_dir=recorded_dir, model_path=model)
     day2 = add_labels(load_recordings(recorded_dir), cfg).filter(pl.col("session") == SESSIONS[1])
-    proba = lgb.Booster(model_file=str(model)).predict(day2.select(MODEL_FEATURES).to_numpy())
+    proba = joblib.load(model)["model"].predict_proba(day2.select(MODEL_FEATURES).to_numpy())
     score = balanced_accuracy_score(day2["label"].to_numpy() + 1, proba.argmax(axis=1))
     assert score > 0.42, f"balanced accuracy {score:.3f} barely beats chance (0.333)"
 
 
 def test_predictor_rejects_missing_model(tmp_path):
     with pytest.raises(FileNotFoundError):
-        SignalPredictor(tmp_path / "nope.txt")
+        SignalPredictor(tmp_path / "nope.joblib")
 
 
 def test_predictor_rejects_model_with_other_features(tmp_path):
     rng = np.random.default_rng(0)
     x, y = rng.standard_normal((300, 3)), rng.integers(0, 3, 300)
-    booster = lgb.train({"objective": "multiclass", "num_class": 3, "verbose": -1},
-                        lgb.Dataset(x, y, feature_name=["a", "b", "c"]), num_boost_round=2)
-    path = tmp_path / "other.txt"
-    booster.save_model(str(path))
+    path = tmp_path / "other.joblib"
+    joblib.dump({"model": HistGradientBoostingClassifier(max_iter=2).fit(x, y), "features": ["a", "b", "c"]}, path)
     with pytest.raises(ValueError, match="Retrain"):
         SignalPredictor(path)
 
 
 def test_predictor_rejects_bad_threshold(tmp_path):
     with pytest.raises(ValueError, match="threshold"):
-        SignalPredictor(tmp_path / "any.txt", threshold=0.4)
+        SignalPredictor(tmp_path / "any.joblib", threshold=0.4)

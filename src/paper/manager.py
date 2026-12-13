@@ -257,16 +257,11 @@ class ExperimentManager:
     # ---- discovery -------------------------------------------------------------
 
     def models(self) -> list[str]:
-        """LightGBM model files (they start with a 'tree' line) in the models directory."""
-        found = []
-        for path in sorted(self.models_dir.glob("*.txt")):
-            try:
-                with path.open() as fh:
-                    if fh.readline().strip() == "tree":
-                        found.append(path.name)
-            except OSError:
-                continue
-        return found
+        """Trained model files (``*.joblib``) in the models directory.
+
+        Files are only listed, never unpickled here; SignalPredictor validates a model when it is loaded.
+        """
+        return [p.name for p in sorted(self.models_dir.glob("*.joblib")) if p.is_file()]
 
     def meta(self) -> dict[str, Any]:
         stats = self.feed_stats

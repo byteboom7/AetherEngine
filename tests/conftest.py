@@ -15,7 +15,7 @@ import pytest
 from rich.console import Console
 from websockets.asyncio.server import serve
 
-from src.features.calculator import compute_features
+from src.features.calculator import FeatureCalculator
 from src.features.orderbook import BookRegistry
 from src.pipeline.recorder import IST, ParquetRecorder
 from src.pipeline.trainer import TrainConfig, train
@@ -27,12 +27,13 @@ SESSIONS = (date(2026, 10, 20), date(2026, 10, 21))
 def record_session(recorder: ParquetRecorder, day: date, seed: int, mean_step_s: float = 0.6) -> None:
     """Feed one 09:15-15:30 IST session of synthetic updates through book -> features -> recorder."""
     market, books, rng = SynthMarket(seed), BookRegistry(), np.random.default_rng(seed)
+    calculator = FeatureCalculator()
     ns = int(datetime.combine(day, time(9, 15), tzinfo=IST).timestamp() * 1e9)
     end_ns = int(datetime.combine(day, time(15, 30), tzinfo=IST).timestamp() * 1e9)
     while ns < end_ns:
         for update in market.updates(ns):
             book = books.apply(update)
-        features = compute_features(book)
+        features = calculator.compute(book)
         if features is not None:
             recorder.append(ns, book, features)
         if recorder.should_flush:
@@ -54,7 +55,7 @@ def recorded_dir(tmp_path_factory) -> Path:
 @pytest.fixture(scope="session")
 def model_path(recorded_dir, tmp_path_factory) -> Path:
     """A model trained by the real trainer on the recorded sessions."""
-    path = tmp_path_factory.mktemp("model") / "model.txt"
+    path = tmp_path_factory.mktemp("model") / "model.joblib"
     train(TrainConfig(data_dir=recorded_dir, model_path=path), Console(file=io.StringIO()))
     return path
 
