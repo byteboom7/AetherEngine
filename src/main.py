@@ -1,8 +1,8 @@
 """Asyncio orchestrator and Rich terminal dashboard.
 
     python -m src.main --record                 # collect training data
-    python -m src.main --model model.txt        # live signals
-    python -m src.main --model model.txt --record --headless
+    python -m src.main --model model.joblib    # live signals
+    python -m src.main --model model.joblib --record --headless
     python -m src.main --portal                 # paper-trading lab at http://127.0.0.1:8000
     python -m src.main --portal --no-feed       # replay-only lab, no Dhan credentials needed
 
@@ -37,7 +37,7 @@ from rich.text import Text
 from .feed.binary_parser import DisconnectNotice, ExchangeSegment, FeedMessage
 from .feed.websocket_client import DepthFeedClient, FeedConfig, FeedFatalError, FeedStats
 from .features.calculator import FEATURE_INDEX as F
-from .features.calculator import compute_features
+from .features.calculator import FeatureCalculator
 from .features.orderbook import BookKey, BookRegistry, OrderBook
 from .inference.predictor import Prediction, Signal, SignalPredictor
 from .paper.manager import ExperimentManager, ExperimentStore
@@ -85,6 +85,7 @@ class Engine:
         self.predictor = predictor
         self.recorder = recorder
         self.books = BookRegistry()
+        self.calculator = FeatureCalculator()  # snapshot + per-instrument history features
         self.states: dict[BookKey, InstrumentState] = {}
         self.signals: deque[SignalEvent] = deque(maxlen=8)
         self.last_disconnect: DisconnectNotice | None = None
@@ -130,7 +131,7 @@ class Engine:
 
     def _on_book(self, book: OrderBook) -> None:
         start = time.perf_counter_ns()
-        x = compute_features(book)
+        x = self.calculator.compute(book)
         self.calc_us.append((time.perf_counter_ns() - start) / 1e3)
         if x is None:
             self.untradeable += 1
@@ -282,7 +283,7 @@ class Dashboard:
 
     def _prediction(self, state: InstrumentState | None) -> RenderableType:
         if self.engine.predictor is None:
-            return Panel(Text("No model loaded - run with --model model.txt", style="dim"), title="Model")
+            return Panel(Text("No model loaded - run with --model model.joblib", style="dim"), title="Model")
         pred = state.prediction if state else None
         if pred is None:
             return Panel(Text("Waiting for features...", style="dim"), title="Model")
@@ -305,7 +306,7 @@ class Dashboard:
         grid.add_column(justify="center", vertical="middle")
         grid.add_column()
         grid.add_row(bars, Group(Text("SIGNAL", style="dim"), sig), history)
-        return Panel(grid, title=f"LightGBM  (threshold {threshold:.2f})", box=box.ROUNDED)
+        return Panel(grid, title=f"RandomForest  (threshold {threshold:.2f})", box=box.ROUNDED)
 
     def _footer(self) -> RenderableType:
         e, s = self.engine, self.stats
@@ -476,7 +477,7 @@ def main() -> None:
     parser.add_argument("--record", action="store_true", help="write feature vectors to Parquet")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--flush-interval", type=float, default=60.0, help="max seconds between Parquet flushes")
-    parser.add_argument("--model", type=Path, default=None, help="LightGBM model.txt for live signals")
+    parser.add_argument("--model", type=Path, default=None, help="trained RandomForest model.joblib for live signals")
     parser.add_argument("--threshold", type=float, default=0.70, help="probability needed for LONG/SHORT")
     parser.add_argument("--focus", default=None, help="SEGMENT:SECURITY_ID shown on the dashboard")
     parser.add_argument("--headless", action="store_true", help="no dashboard; log status lines instead")

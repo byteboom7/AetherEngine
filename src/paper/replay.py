@@ -1,7 +1,8 @@
 """Replays recorded sessions through the paper broker.
 
 Rows come from the recorder's Parquet files, which hold both the features and
-the raw 20-level book, so fills use the same depth the live engine saw.
+the raw 20-level book, so fills use the same depth the live engine saw. History
+features are derived from those rows per session, as in the trainer.
 Probabilities are computed for all rows in one batch (same model and same
 signal rule as live), then each row is fed to the broker in time order.
 """
@@ -17,7 +18,8 @@ from typing import Final
 import polars as pl
 
 from ..feed.binary_parser import ExchangeSegment
-from ..features.calculator import MODEL_FEATURES
+from ..features.calculator import MODEL_FEATURES, SNAPSHOT_MODEL_FEATURES
+from ..features.history import SOURCE_COLUMNS, add_history
 from ..inference.predictor import SignalPredictor, signal_for
 from .broker import PaperBroker
 
@@ -68,7 +70,11 @@ def load_replay_frame(data_dir: Path, security_id: int, days: list[date]) -> pl.
     )
     if days:
         lf = lf.filter(pl.col("session").is_in(days))
-    df = lf.select("recv_ns", *MODEL_FEATURES, "bid_px", "bid_qty", "ask_px", "ask_qty").sort("recv_ns").collect()
+    columns = dict.fromkeys((*SOURCE_COLUMNS, *SNAPSHOT_MODEL_FEATURES))  # ordered, de-duplicated
+    df = lf.select(*columns).collect()
+    if not df.is_empty():
+        df = add_history(df).sort("recv_ns", maintain_order=True)
+        df = df.select("recv_ns", *MODEL_FEATURES, "bid_px", "bid_qty", "ask_px", "ask_qty")
     if df.is_empty():
         wanted = ", ".join(d.isoformat() for d in days) or "any day"
         raise ValueError(f"No recorded rows for security {security_id} on {wanted}")

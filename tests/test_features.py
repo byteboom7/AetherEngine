@@ -3,7 +3,13 @@
 import pytest
 
 from src.features.calculator import FEATURE_INDEX as F
-from src.features.calculator import FEATURE_NAMES, MODEL_FEATURES, compute_features
+from src.features.calculator import (
+    FEATURE_NAMES,
+    LIVE_FEATURE_NAMES,
+    MODEL_FEATURES,
+    SNAPSHOT_MODEL_FEATURES,
+    compute_features,
+)
 from src.features.orderbook import BookRegistry, OrderBook
 
 BID_PX = [99.99, 99.98, 99.95, 99.90, 99.80] + [99.0] * 14 + [0.0]
@@ -59,7 +65,9 @@ def test_locked_book_is_skipped(book):
 
 def test_model_features_exclude_price_levels():
     assert "mid_price" not in MODEL_FEATURES and "micro_price" not in MODEL_FEATURES
-    assert set(MODEL_FEATURES) < set(FEATURE_NAMES)
+    assert set(SNAPSHOT_MODEL_FEATURES) < set(FEATURE_NAMES)
+    assert set(MODEL_FEATURES) <= set(LIVE_FEATURE_NAMES)
+    assert LIVE_FEATURE_NAMES[: len(FEATURE_NAMES)] == FEATURE_NAMES
 
 
 def test_registry_keys_by_segment_and_security():

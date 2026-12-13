@@ -6,280 +6,665 @@
 <title>Paper Trading Lab</title>
 <link rel="icon" href="data:,">
 <style>
+  /* Strictly monochrome: every colour below is a neutral grey (R = G = B). */
   :root {
-    --bg: #f5f6f8; --panel: #ffffff; --ink: #16181d; --muted: #5d6573; --line: #e2e5ea; --soft: #f0f2f5;
-    --accent: #2457d6; --accent-ink: #ffffff; --good: #127a3e; --bad: #c0352b; --warn: #a86400;
-    --good-bg: #e6f4ec; --bad-bg: #fbeaea; --warn-bg: #fdf1dc; --accent-bg: #e8eefc;
-    --radius: 10px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --bg: #ffffff; --panel: #ffffff; --ink: #000000; --ink-2: #333333; --muted: #555555;
+    --line: #cfcfcf; --line-strong: #000000; --soft: #f2f2f2; --softer: #f8f8f8; --on-ink: #ffffff;
+    --radius: 6px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --hatch: repeating-linear-gradient(135deg, transparent 0 4px, rgba(0,0,0,.14) 4px 5px);
+    --scroll: #b0b0b0; --scroll-hover: #7a7a7a;
+    color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #101216; --panel: #181b21; --ink: #e8eaee; --muted: #9aa3b2; --line: #2a2f38; --soft: #20242c;
-      --accent: #6d95ff; --accent-ink: #0d1220; --good: #4cc47e; --bad: #ff7468; --warn: #f0b04c;
-      --good-bg: #16301f; --bad-bg: #3a1c1a; --warn-bg: #36290f; --accent-bg: #1c2742;
+      --bg: #000000; --panel: #0d0d0d; --ink: #ffffff; --ink-2: #dddddd; --muted: #b3b3b3;
+      --line: #3a3a3a; --line-strong: #ffffff; --soft: #1a1a1a; --softer: #121212; --on-ink: #000000;
+      --hatch: repeating-linear-gradient(135deg, transparent 0 4px, rgba(255,255,255,.2) 4px 5px);
+      --scroll: #4a4a4a; --scroll-hover: #7a7a7a;
     }
   }
   * { box-sizing: border-box; }
+  /* Thin monochrome scrollbars that follow the light/dark theme. Firefox and Chrome 121+ use
+     scrollbar-color; the ::-webkit-scrollbar rules cover Safari and older Chromium. */
+  * { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--scroll-hover); background-clip: padding-box; }
+  ::-webkit-scrollbar-corner { background: transparent; }
   [hidden] { display: none !important; }
+  html { -webkit-text-size-adjust: 100%; }
   body { margin: 0; background: var(--bg); color: var(--ink);
-         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 16px 24px;
-           border-bottom: 1px solid var(--line); background: var(--panel); }
-  header h1 { margin: 0; font-size: 18px; }
-  header .sub { color: var(--muted); font-size: 13px; }
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .skip { position: absolute; left: 8px; top: -60px; background: var(--ink); color: var(--on-ink); padding: 8px 12px;
+          border-radius: var(--radius); z-index: 10; text-decoration: none; font-weight: 700; }
+  .skip:focus { top: 8px; }
+
+  /* Focus: thick ring plus a halo so it shows on both black and white surfaces. */
+  :focus { outline: none; }
+  :focus-visible, input:focus, select:focus {
+    outline: 3px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 2px var(--bg);
+  }
+
+  /* header */
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; padding: 16px 24px;
+           border-bottom: 2px solid var(--line-strong); background: var(--panel); }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: -.01em; }
+  header .sub { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
   .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-  .pill { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--soft); color: var(--muted); }
-  .pill.ok { background: var(--good-bg); color: var(--good); }
-  .pill.off { background: var(--warn-bg); color: var(--warn); }
-  .layout { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 20px; padding: 20px 24px;
-            max-width: 1500px; margin: 0 auto; }
-  @media (max-width: 1000px) { .layout { grid-template-columns: minmax(0, 1fr); padding: 16px; } }
-  @media (max-width: 600px) { header { padding: 14px 16px; } .pills { margin-left: 0; } .row { grid-template-columns: 1fr; } }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
-  .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-content: start; min-width: 0; }
-  .panel { min-width: 0; }
-  h2 { margin: 0 0 14px; font-size: 15px; }
-  h3 { margin: 18px 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; padding: 3px 10px;
+          border-radius: 999px; border: 1px solid var(--ink); background: transparent; color: var(--ink); white-space: nowrap; }
+  .pill.on { background: var(--ink); color: var(--on-ink); }
+  .pill.wait { border-style: dashed; }
+  .pill.off { border-style: dotted; color: var(--muted); border-color: var(--muted); }
+
+  /* layout */
+  main.layout { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 24px; padding: 24px;
+                max-width: 1500px; margin: 0 auto; align-items: start; }
+  @media (max-width: 1050px) { main.layout { grid-template-columns: minmax(0, 1fr); padding: 16px; gap: 16px; } }
+  @media (max-width: 600px) { header { padding: 14px 16px; } .pills { margin-left: 0; } .row { grid-template-columns: 1fr !important; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; min-width: 0; }
+  .panel.primary-panel { border: 2px solid var(--line-strong); }
+  /* Desktop: the form panel takes the height of the right-hand column (never taller), with a floor so it
+     never gets cramped; the form scrolls inside it and the Start button stays pinned at the bottom. */
+  @media (min-width: 1051px) {
+    main.layout { align-items: stretch; }
+    .panel.primary-panel { position: relative; min-height: 620px; padding: 0; overflow: hidden; }
+    .primary-inner { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 20px 20px 0; }
+    .primary-inner > form { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -20px; padding: 0 20px; scrollbar-gutter: stable; }
+    .form-foot { position: sticky; bottom: 0; background: var(--panel); padding: 12px 0 16px; margin-top: 4px;
+                 border-top: 1px solid var(--line); display: grid; gap: 10px; }
+  }
+  .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-content: start; min-width: 0; }
+  /* two views, switched by the URL hash so the browser's Back button works:
+     #overview (default; #test/<id> shows one test's results in place of the cards) and #log */
+  nav.tabs { display: flex; padding: 0 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  nav.tabs a { padding: 12px 18px; color: var(--ink-2); text-decoration: none; font-weight: 600; font-size: 14.5px;
+               border-bottom: 4px solid transparent; margin-bottom: -1px; }
+  nav.tabs a:hover { color: var(--ink); border-bottom-color: var(--line); }
+  nav.tabs a[aria-current=page] { color: var(--ink); border-bottom-color: var(--ink); }
+  nav.tabs a:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+  main.single { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 24px; max-width: 1500px; margin: 0 auto; }
+  @media (max-width: 1050px) { main.single { padding: 16px; gap: 16px; } nav.tabs { padding: 0 8px; } }
+  .btn.back { margin-bottom: 14px; }
+  h2 { margin: 0 0 4px; font-size: 17px; }
+  .lead { margin: 0 0 16px; color: var(--muted); font-size: 13.5px; }
+  h3 { margin: 24px 0 8px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); }
 
   /* form */
-  form { display: grid; gap: 14px; }
-  fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 10px; }
-  legend { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
-           color: var(--muted); margin-bottom: 8px; padding: 0; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
-  label.check { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; }
-  input, select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
-                  border-radius: 7px; padding: 7px 9px; width: 100%; min-width: 0; }
-  input[type=checkbox] { width: auto; accent-color: var(--accent); }
-  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .hint { font-size: 12px; color: var(--muted); margin: 0; }
-  .segmented { display: grid; grid-template-columns: 1fr 1fr; background: var(--soft); border-radius: 8px; padding: 3px; }
-  .segmented button { border: 0; background: transparent; color: var(--muted); padding: 7px; border-radius: 6px;
-                      font: inherit; font-weight: 600; cursor: pointer; }
-  .segmented button[aria-pressed=true] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
-  .days { max-height: 150px; overflow: auto; border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; display: grid; gap: 4px; }
-  .days .meta { color: var(--muted); font-size: 12px; margin-left: auto; }
-  details { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
-  summary { cursor: pointer; font-weight: 600; font-size: 13px; }
-  details[open] summary { margin-bottom: 10px; }
-  .error { background: var(--bad-bg); color: var(--bad); border-radius: 7px; padding: 8px 10px; font-size: 13px; white-space: pre-line; }
-  button.primary { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 8px; padding: 10px;
-                   font: inherit; font-weight: 700; cursor: pointer; }
-  button.primary:disabled { opacity: .55; cursor: default; }
-  button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 7px;
-                 padding: 6px 11px; font: inherit; font-size: 13px; cursor: pointer; }
-  button.ghost.danger { color: var(--bad); }
-  a.ghost { color: var(--ink); border: 1px solid var(--line); border-radius: 7px; padding: 6px 11px; font-size: 13px; text-decoration: none; }
+  form { display: grid; gap: 20px; }
+  fieldset { border: 0; border-top: 1px solid var(--line); padding: 16px 0 0; margin: 0; display: grid; gap: 14px; min-width: 0; }
+  legend { font-size: 14px; font-weight: 700; padding: 0 8px 0 0; display: flex; align-items: center; gap: 8px; }
+  legend .step { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+                 background: var(--ink); color: var(--on-ink); font-size: 12px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .field { display: grid; gap: 4px; align-content: start; min-width: 0; }
+  .field > label { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .help { font-size: 12.5px; color: var(--muted); line-height: 1.4; margin: 0; }
+  .check { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: start; font-size: 14px; cursor: pointer; }
+  .check input { margin: 3px 0 0; }
+  .check .help { grid-column: 2; }
+  input, select { font: inherit; font-size: 14.5px; color: var(--ink); background: var(--panel); border: 1px solid var(--muted);
+                  border-radius: var(--radius); padding: 8px 10px; width: 100%; min-width: 0; min-height: 40px; }
+  input:hover, select:hover { border-color: var(--ink); }
+  input:disabled, select:disabled { background: var(--soft); color: var(--muted); border-style: dashed; cursor: not-allowed; }
+  input[type=checkbox] { width: 18px; height: 18px; min-height: 0; padding: 0; accent-color: var(--ink); }
+  input[aria-invalid=true] { border: 2px solid var(--ink); background-image: var(--hatch); }
+  .segmented { display: grid; grid-template-columns: 1fr 1fr; border: 2px solid var(--ink); border-radius: var(--radius); overflow: hidden; }
+  .segmented button { border: 0; background: var(--panel); color: var(--ink); padding: 10px 8px; font: inherit; font-weight: 600;
+                      cursor: pointer; display: grid; gap: 0; text-align: center; }
+  .segmented button + button { border-left: 2px solid var(--ink); }
+  .segmented button small { font-weight: 400; font-size: 12px; color: var(--muted); }
+  .segmented button[aria-pressed=true] { background: var(--ink); color: var(--on-ink); }
+  .segmented button[aria-pressed=true] small { color: var(--on-ink); }
+  /* marker sits inline with the label on both buttons (○ / ●), so both lay out identically */
+  .segmented button .seg-label::before { content: "○"; display: inline-block; width: 1.2em; }
+  .segmented button[aria-pressed=true] .seg-label::before { content: "●"; }
+  .segmented button:focus-visible { outline-offset: -5px; box-shadow: none; outline-color: var(--on-ink); }
+  .segmented button[aria-pressed=false]:focus-visible { outline-color: var(--ink); }
+  .note-box { border: 1px dashed var(--ink); border-radius: var(--radius); padding: 10px 12px; font-size: 13.5px; line-height: 1.45; background: var(--softer); }
+  .note-box.blocked { border: 2px solid var(--ink); background-image: var(--hatch); font-weight: 600; }
+  .days { max-height: 180px; overflow: auto; border: 1px solid var(--muted); border-radius: var(--radius); padding: 8px 10px; display: grid; gap: 6px; }
+  .days .check { grid-template-columns: auto 1fr auto; align-items: center; }
+  .days .check input { margin: 0; }
+  .days .meta { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  details.more { border: 1px solid var(--line); border-radius: var(--radius); padding: 0; }
+  details.more > summary { padding: 12px 14px; }
+  details.more > fieldset { border-top: 1px solid var(--line); padding: 14px; }
+  summary { cursor: pointer; font-weight: 700; font-size: 14px; list-style: none; display: flex; align-items: center; gap: 8px; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "+"; display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--ink);
+                    border-radius: 4px; font-weight: 700; line-height: 1; flex: none; }
+  details[open] > summary::before { content: "−"; background: var(--ink); color: var(--on-ink); }
+  summary .help { font-weight: 400; margin-left: auto; }
+
+  /* messages */
+  .msg { border: 2px solid var(--ink); border-left-width: 8px; border-radius: var(--radius); padding: 10px 12px; font-size: 14px;
+         white-space: pre-line; background: var(--panel); }
+  .msg.error { background-image: var(--hatch); }
+  .msg.error::before { content: "✕  Problem\A"; font-weight: 800; }
+  .msg.banner { margin: 16px 24px 0; }
+
+  /* buttons */
+  button, a.btn { -webkit-tap-highlight-color: transparent; }
+  button.primary { background: var(--ink); color: var(--on-ink); border: 2px solid var(--ink); border-radius: var(--radius);
+                   padding: 12px 16px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%; }
+  button.primary:hover:not(:disabled) { background: var(--ink-2); }
+  button.primary:disabled { background: var(--soft); color: var(--muted); border-style: dashed; border-color: var(--muted); cursor: not-allowed; }
+  button.primary[aria-busy=true] { cursor: progress; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; background: var(--panel); color: var(--ink); border: 1px solid var(--ink);
+         border-radius: var(--radius); padding: 7px 12px; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer;
+         text-decoration: none; min-height: 36px; }
+  .btn:hover:not(:disabled) { background: var(--soft); }
+  .btn.strong { background: var(--ink); color: var(--on-ink); }
+  .btn.strong:hover:not(:disabled) { background: var(--ink-2); }
+  .btn.danger { border-style: dashed; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .spinner { display: inline-block; width: 1em; height: 1em; border: 2px solid currentColor; border-right-color: transparent;
+             border-radius: 50%; vertical-align: -2px; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation: none; border-right-color: currentColor; border-style: dotted; } * { transition: none !important; } }
+
+  /* guide */
+  .guide { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+  .guide > summary { padding: 14px 16px; }
+  .guide-body { padding: 0 16px 16px; }
+  .guide-intro { border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 12px; font-size: 14px; }
+  .guide-intro p { margin: 6px 0 0; color: var(--ink-2); }
+  .guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 20px; font-size: 13.5px; }
+  .guide-grid h4 { margin: 0 0 4px; font-size: 14px; }
+  .guide-grid p { margin: 0 0 6px; color: var(--ink-2); }
+  .legend-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+  .legend-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
   /* tables */
-  .table-wrap { overflow-x: auto; }
-  .table-wrap.scroll { max-height: 420px; overflow: auto; border-bottom: 1px solid var(--line); }
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .table-wrap.scroll { max-height: 440px; overflow: auto; border-bottom: 1px solid var(--line); }
   .table-wrap.scroll thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  td { padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 700; color: var(--ink-2); font-size: 12.5px; padding: 8px 10px;
+       border-bottom: 2px solid var(--line-strong); white-space: nowrap; }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   tbody tr.clickable { cursor: pointer; }
-  tbody tr.clickable:hover { background: var(--soft); }
-  tbody tr.selected { background: var(--accent-bg); }
-  .pos { color: var(--good); } .neg { color: var(--bad); }
-  .badge { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--muted); text-transform: capitalize; }
-  .badge.running { background: var(--accent-bg); color: var(--accent); }
-  .badge.completed { background: var(--good-bg); color: var(--good); }
-  .badge.failed { background: var(--bad-bg); color: var(--bad); }
-  .badge.interrupted { background: var(--warn-bg); color: var(--warn); }
-  .empty { color: var(--muted); padding: 24px 0; text-align: center; }
+  tbody tr.clickable:hover { background: var(--softer); }
+  tbody tr.selected { background: var(--soft); box-shadow: inset 5px 0 0 var(--ink); }
+  tbody tr.selected td:first-child { font-weight: 700; }
+  .rowbtn { all: unset; cursor: pointer; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .rowbtn:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  /* the marker always takes the same space, so selecting a row never shifts its name */
+  .rowbtn::before { content: "▸"; display: inline-block; width: 1.1em; text-decoration: none; visibility: hidden; }
+  tbody tr.selected .rowbtn::before { visibility: visible; }
+
+  /* profit / loss: symbol + sign + weight, never colour */
+  .pos { font-weight: 700; }
+  .neg { font-weight: 700; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .zero { color: var(--muted); }
+
+  /* status badges */
+  .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; padding: 2px 9px;
+           border-radius: 999px; border: 1px solid var(--ink); color: var(--ink); background: transparent; white-space: nowrap; }
+  .badge::before { font-weight: 800; }
+  .badge.running { background: var(--ink); color: var(--on-ink); }
+  .badge.running::before { content: "▶"; }
+  .badge.completed::before { content: "✓"; }
+  .badge.stopped { border-style: dashed; }
+  .badge.stopped::before { content: "■"; }
+  .badge.interrupted { border-style: dotted; border-width: 2px; }
+  .badge.interrupted::before { content: "‖"; }
+  .badge.failed { border-width: 2px; background-image: var(--hatch); }
+  .badge.failed::before { content: "✕"; }
+
+  /* side / signal chips */
+  .side { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; font-size: 12px; padding: 1px 8px;
+          border-radius: 4px; border: 1px solid var(--ink); letter-spacing: .03em; }
+  .side.LONG { background: var(--ink); color: var(--on-ink); }
+  .side.LONG::before { content: "▲"; }
+  .side.SHORT::before { content: "▼"; }
+  .side.FLAT, .side.WAIT { border-style: dashed; color: var(--muted); border-color: var(--muted); }
+  .side.FLAT::before { content: "–"; }
+  .side.WAIT::before { content: "…"; }
+
+  .empty { color: var(--muted); padding: 28px 12px; text-align: center; border: 1px dashed var(--line); border-radius: var(--radius); margin-top: 8px; }
+  .empty b { color: var(--ink); display: block; margin-bottom: 4px; }
+  td.empty { border: 0; margin: 0; }
 
   /* detail */
-  .detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
-  .detail-head h2 { margin: 0; }
+  .detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px;
+                 padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .detail-head h2 { margin: 0; font-size: 19px; overflow-wrap: anywhere; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-  .progress { height: 6px; background: var(--soft); border-radius: 99px; overflow: hidden; margin-bottom: 14px; }
-  .progress div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
-  .card { background: var(--soft); border-radius: 8px; padding: 10px 12px; }
-  .card .k { font-size: 12px; color: var(--muted); }
-  .card .v { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
-  .card .s { font-size: 12px; color: var(--muted); }
-  .live-strip { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; background: var(--soft);
-                border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; }
-  .signal { font-weight: 800; padding: 3px 10px; border-radius: 6px; background: var(--panel); }
-  .signal.LONG { background: var(--good-bg); color: var(--good); }
-  .signal.SHORT { background: var(--bad-bg); color: var(--bad); }
+  .progress-wrap { margin-bottom: 16px; }
+  .progress-label { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+  .progress { height: 10px; border: 1px solid var(--ink); border-radius: 99px; overflow: hidden; background: var(--panel); }
+  .progress div { height: 100%; background: var(--ink); width: 0; transition: width .3s; }
+  /* each card spans 3 shared rows (label / value / note) via subgrid, so values line up across a row
+     even when one label wraps to two lines */
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 10px; }
+  .card { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; background: var(--softer);
+          display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 4px; align-content: start; }
+  .card.hero { border: 2px solid var(--ink); background: var(--panel); }
+  .card .k { font-size: 12.5px; color: var(--ink-2); font-weight: 600; align-self: start; }
+  .card .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;
+             overflow: hidden; text-overflow: ellipsis; align-self: center; }
+  .card .v.neg { text-decoration: none; }
+  .card .s { font-size: 12.5px; color: var(--muted); }
+  .live-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 20px; border: 2px solid var(--ink);
+                border-radius: var(--radius); padding: 12px 14px; margin-bottom: 16px; font-size: 13.5px; }
+  .live-strip .k { display: block; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .live-strip .halt { grid-column: 1 / -1; font-weight: 700; padding: 6px 8px; background-image: var(--hatch); border: 1px solid var(--ink); border-radius: 4px; }
   .chart-box { position: relative; margin-top: 6px; }
-  canvas { width: 100%; height: 260px; display: block; }
-  .tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--panel); font-size: 12px;
-         padding: 4px 8px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, -120%); display: none; }
-  .settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 16px; font-size: 13px; }
-  .settings div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dashed var(--line); padding: 3px 0; }
-  .settings span:first-child { color: var(--muted); }
-  .note { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  canvas { width: 100%; height: 280px; display: block; }
+  .chart-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--ink-2); margin-top: 6px; }
+  .chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { display: inline-block; width: 22px; height: 12px; border: 1px solid var(--ink); }
+  .sw.line { height: 0; border: 0; border-top: 2px solid var(--ink); }
+  .sw.base { height: 0; border: 0; border-top: 2px dashed var(--muted); }
+  .sw.up { background: var(--soft); border-color: var(--line); }
+  .sw.down { background-image: var(--hatch); }
+  .tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--on-ink); font-size: 12.5px;
+         padding: 4px 8px; border-radius: 4px; white-space: nowrap; transform: translate(-50%, -130%); display: none; }
+  .settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 20px; font-size: 13.5px; margin: 0; }
+  .settings div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed var(--line); padding: 5px 0; }
+  .settings dt { color: var(--muted); }
+  .settings dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+  .note { font-size: 12.5px; color: var(--muted); margin-top: 14px; }
+  .loading { color: var(--muted); padding: 16px 0; display: flex; gap: 8px; align-items: center; }
+  .gist { margin: 0 0 16px; font-size: 15px; line-height: 1.55; padding: 12px 14px; border-left: 6px solid var(--ink); background: var(--softer); }
+  .caption { font-size: 12.5px; color: var(--muted); margin: 4px 0 0; line-height: 1.4; }
+
+  /* overview */
+  .ov-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .ov-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; margin-top: 8px; }
+  .ov-card { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; background: var(--panel); cursor: pointer;
+             display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .ov-card:hover { border-color: var(--ink); }
+  .ov-card.selected { border: 2px solid var(--ink); box-shadow: inset 5px 0 0 var(--ink); }
+  .ov-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .ov-name { font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
+  .ov-sub { font-size: 12.5px; color: var(--muted); margin-top: 1px; }
+  .ov-sentence { margin: 0; font-size: 13.5px; line-height: 1.5; min-height: 4.5em; }
+  .ov-fig { margin: 0; }
+  .ov-fig .k { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); margin-bottom: 4px; }
+  .spark { display: block; width: 100%; height: 56px; border-bottom: 1px solid var(--line); }
+  .spark .base { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+  .spark .line { stroke: var(--ink); stroke-width: 2; fill: none; }
+  .spark .above { fill: var(--soft); }
+  .spark .below { fill: url(#ov-hatch); }
+  .hatch-line { stroke: var(--ink); stroke-width: 1; opacity: .45; }
+  .spark-empty { height: 56px; display: grid; place-items: center; font-size: 12.5px; color: var(--muted); border: 1px dashed var(--line); border-radius: 4px; }
+  .wl { display: flex; height: 16px; border: 1px solid var(--ink); border-radius: 3px; overflow: hidden; }
+  .wl .w { background: var(--ink); }
+  .wl .l { background-image: var(--hatch); }
+  .wl.none { border-style: dashed; border-color: var(--muted); }
+  .money { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 3px 8px; align-items: center; font-size: 12.5px; }
+  .money .track { height: 12px; position: relative; }
+  .money .bar { position: absolute; left: 0; top: 0; bottom: 0; min-width: 2px; }
+  .money .bar.pos { background: var(--ink); }
+  .money .bar.neg { border: 1px solid var(--ink); background-image: var(--hatch); }
+  .money .bar.fee { background: var(--muted); }
+  .money .v { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .money .kept { font-weight: 700; }
+  .ov-open { margin-top: auto; align-self: flex-start; }
+  .verdict { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 800; padding: 2px 9px; border-radius: 999px;
+             border: 1px solid var(--ink); white-space: nowrap; flex: none; }
+  .verdict.up { background: var(--ink); color: var(--on-ink); }
+  .verdict.down { border-width: 2px; background: var(--soft); }
+  .verdict.even { border-style: dashed; }
+  .verdict.running { border-style: dotted; border-width: 2px; }
+  .verdict.failed { border-width: 2px; border-style: double; border-width: 3px; background: var(--soft); }
+  .ov-cards-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 24px 0 8px; }
+  .ov-cards-head h3 { margin: 0; }
+  /* Top 3 mode: exactly three equal columns that span the panel (no empty fourth slot). */
+  .ov-grid.top3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 1000px) { .ov-grid.top3 { grid-template-columns: minmax(0, 1fr); } }
+  .ov-filter { min-width: 180px; }
+  .ov-filter button { padding: 6px 10px; }
+  .ov-empty-note { color: var(--ink-2); font-size: 13.5px; }
+  .ov-key { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--ink-2); }
+  .ov-key span { display: inline-flex; align-items: center; gap: 6px; }
 </style>
 </head>
 <body>
+<a class="skip" href="#content">Skip to main content</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <pattern id="ov-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <line class="hatch-line" x1="0" y1="0" x2="0" y2="6"/></pattern></defs></svg>
 <header>
   <div>
     <h1>Paper Trading Lab</h1>
-    <div class="sub">AetherEngine · fake money, real Dhan order book data</div>
+    <p class="sub">Test order-book trading signals with virtual money. No real orders are ever placed.</p>
   </div>
-  <div class="pills" id="pills"></div>
+  <div class="pills" id="pills" aria-live="polite"><span class="pill wait"><span class="spinner" aria-hidden="true"></span> Connecting to engine…</span></div>
 </header>
 
-<div class="layout">
-  <section class="panel">
-    <h2>New experiment</h2>
-    <form id="form" novalidate>
-      <div class="segmented" role="group" aria-label="Mode">
-        <button type="button" data-mode="replay" aria-pressed="true">Replay recorded days</button>
-        <button type="button" data-mode="live" aria-pressed="false">Live paper</button>
+<nav class="tabs" aria-label="Sections">
+  <a href="#overview" data-view="overview">Overview</a>
+  <a href="#log" data-view="log">New test &amp; log</a>
+</nav>
+
+<div id="content">
+<main class="single" id="view-overview">
+    <section class="panel" id="ov-empty" hidden>
+      <h2>No tests yet</h2>
+      <p class="lead">Start one on the <a href="#log">New test &amp; log</a> tab. Its plain-English summary will show up here.</p>
+    </section>
+    <section class="panel" id="overview" aria-labelledby="ov-title" hidden>
+      <h2 id="ov-title">Overview: what each test did</h2>
+      <p class="lead">The short version of every test, in plain English. No finance knowledge needed. Select a card to open its full results.</p>
+      <div class="ov-totals" id="ov-totals"></div>
+
+      <div class="ov-cards-head">
+        <h3 id="ov-cards-title">Top 3 most profitable</h3>
+        <div class="segmented ov-filter" role="group" aria-label="Which tests to show">
+          <button type="button" data-filter="top" aria-pressed="true"><span class="seg-label">Top 3</span></button>
+          <button type="button" data-filter="all" aria-pressed="false"><span class="seg-label">All</span></button>
+        </div>
       </div>
-      <p class="hint" id="mode-hint"></p>
+      <div class="ov-key" aria-hidden="true">
+        <span><i class="sw line"></i>Account balance</span><span><i class="sw base"></i>Starting cash</span>
+        <span><i class="sw" style="background:var(--ink)"></i>Won / money made</span><span><i class="sw down"></i>Lost</span>
+        <span><i class="sw" style="background:var(--muted);border-color:var(--muted)"></i>Fees &amp; taxes</span>
+      </div>
+      <div class="ov-grid" id="ov-cards"></div>
+    </section>
+    <section class="panel" id="detail" aria-labelledby="d-name" hidden>
+      <button class="btn back" id="d-back" type="button">← Back</button>
+      <div class="detail-head">
+        <h2 id="d-name" tabindex="-1"></h2><span class="pill" id="d-stock"></span><span class="badge" id="d-status"></span>
+        <div class="actions">
+          <button class="btn strong" id="d-stop" hidden>■ Stop test</button>
+          <button class="btn" id="d-clone">Reuse these settings</button>
+          <a class="btn" id="d-csv" download>↓ Download trades (CSV)</a>
+          <button class="btn danger" id="d-delete">✕ Delete</button>
+        </div>
+      </div>
+      <div class="msg error" id="d-action-error" role="alert" hidden></div>
+      <div class="progress-wrap" id="d-progress" hidden>
+        <div class="progress-label"><span>Replaying recorded data…</span><span id="d-progress-pct">0%</span></div>
+        <div class="progress" role="progressbar" aria-label="Replay progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div></div>
+      </div>
+      <div class="msg error" id="d-error" role="alert" hidden></div>
+      <p class="gist" id="d-gist"></p>
+      <div class="live-strip" id="d-live" aria-live="polite" hidden></div>
+      <div class="cards" id="d-cards"></div>
+      <p class="caption">The two outlined boxes are what matter most: how much money you ended up with compared to the start.</p>
+
+      <h3>Your balance over time</h3>
+      <p class="help">How much your pretend account was worth as the test went on. <b>Line above the dashed line = you're up; below it = you're down.</b> Grey shading shows profit, hatching shows loss. Hover for exact values.</p>
+      <div class="chart-box"><canvas id="chart" role="img" aria-label="Equity chart"></canvas><div class="tip" id="tip"></div></div>
+      <div class="chart-legend" aria-hidden="true">
+        <span><i class="sw line"></i>Your balance</span><span><i class="sw base"></i>Starting cash</span>
+        <span><i class="sw up"></i>Above start (profit)</span><span><i class="sw down"></i>Below start (loss)</span>
+      </div>
+
+      <div id="d-days-wrap">
+        <h3>By day</h3>
+        <p class="help">One row per trading day: how many trades were made and what was left after fees.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">Date</th><th scope="col" class="num">Trades</th><th scope="col" class="num">Net P&amp;L</th><th scope="col" class="num">Charges</th></tr></thead>
+          <tbody id="d-days"></tbody>
+        </table></div>
+      </div>
+      <h3 id="d-trades-title">Trades</h3>
+      <p class="help"><b>LONG</b> = bought, hoping the price would rise. <b>SHORT</b> = sold first, hoping it would fall. <b>Gross</b> = what the trade made before fees; <b>Net</b> = what you actually kept.</p>
+      <div class="table-wrap scroll" tabindex="0" aria-labelledby="d-trades-title"><table>
+        <thead><tr><th scope="col">Side</th><th scope="col" class="num">Qty</th><th scope="col">Entry time</th><th scope="col" class="num">Entry ₹</th><th scope="col">Exit time</th>
+          <th scope="col" class="num">Exit ₹</th><th scope="col" class="num">Gross</th><th scope="col" class="num">Charges</th><th scope="col" class="num">Net</th><th scope="col">Exit reason</th></tr></thead>
+        <tbody id="d-trades"></tbody>
+      </table></div>
+      <h3>Settings used</h3>
+      <dl class="settings" id="d-settings"></dl>
+      <p class="note">Fills assume your orders take displayed liquidity instantly and do not move the market. Real fills are usually a little worse.</p>
+    </section>
+</main>
+
+<main class="layout" id="main" hidden>
+  <section class="panel primary-panel" aria-labelledby="form-title">
+   <div class="primary-inner">
+    <h2 id="form-title">Start a new test</h2>
+    <p class="lead">Work through the four steps, then press <b>Start test</b>. Every field has a sensible default.</p>
+    <form id="form" novalidate>
+      <div>
+        <div class="segmented" role="group" aria-label="Where the prices come from">
+          <button type="button" data-mode="replay" aria-pressed="true"><span class="seg-label">Replay past days</span><small>Saved data, finishes fast</small></button>
+          <button type="button" data-mode="live" aria-pressed="false"><span class="seg-label">Live market</span><small>Real-time, runs until stopped</small></button>
+        </div>
+      </div>
+      <div class="note-box" id="mode-hint" role="status"></div>
 
       <fieldset>
-        <legend>What to test</legend>
-        <label>Name (optional)<input name="name" maxlength="80" placeholder="e.g. threshold 0.75, 5 s hold"></label>
-        <label>Model<select name="model" required></select></label>
-        <label>Instrument<select name="instrument" required></select></label>
-        <div id="days-box">
-          <label class="check" style="margin-bottom:6px"><input type="checkbox" id="all-days" checked> All recorded days</label>
-          <div class="days" id="days"></div>
+        <legend><span class="step" aria-hidden="true">1</span> Stock &amp; data</legend>
+        <div class="field">
+          <label for="f-name">Test name <span class="help">(optional)</span></label>
+          <input id="f-name" name="name" maxlength="80" placeholder="Leave blank to auto-name" aria-describedby="h-name">
+          <p class="help" id="h-name">A label so you can find this test in the results list.</p>
+        </div>
+        <div class="field">
+          <label for="f-model">Model file</label>
+          <select id="f-model" name="model" required aria-describedby="h-model"></select>
+          <p class="help" id="h-model">A trained RandomForest model (<code>.joblib</code> file) from the portal's models folder. It turns order-book data into up / flat / down predictions.</p>
+        </div>
+        <div class="field">
+          <label for="f-instrument">Stock</label>
+          <select id="f-instrument" name="instrument" required aria-describedby="h-instrument"></select>
+          <p class="help" id="h-instrument">The company to trade. Replay lists stocks with recorded data; live lists stocks the feed is subscribed to.</p>
+        </div>
+        <div id="days-box" class="field">
+          <label class="check"><input type="checkbox" id="all-days" checked aria-describedby="h-days"> <span>Use every recorded day</span></label>
+          <p class="help" id="h-days">Untick to pick specific days below. Each row shows how many order-book snapshots were saved that day.</p>
+          <div class="days" id="days" role="group" aria-label="Recorded days"></div>
         </div>
       </fieldset>
 
       <fieldset>
-        <legend>Money</legend>
+        <legend><span class="step" aria-hidden="true">2</span> Virtual money</legend>
         <div class="row">
-          <label>Starting capital (₹)<input name="starting_capital" type="number" min="1" step="1000"></label>
-          <label>Leverage (×)<input name="leverage" type="number" min="1" max="5" step="0.5"></label>
+          <div class="field">
+            <label for="f-capital">Starting cash (₹)</label>
+            <input id="f-capital" name="starting_capital" type="number" min="1" step="1000" inputmode="decimal" aria-describedby="h-capital">
+            <p class="help" id="h-capital">Pretend balance at the start.</p>
+          </div>
+          <div class="field">
+            <label for="f-leverage">Leverage (×)</label>
+            <input id="f-leverage" name="leverage" type="number" min="1" max="5" step="0.5" inputmode="decimal" aria-describedby="h-leverage">
+            <p class="help" id="h-leverage">1 = your cash only. 2 = positions up to twice your cash. Max 5.</p>
+          </div>
         </div>
         <div class="row">
-          <label>Trade size<input name="trade_size" type="number" min="1" step="1"></label>
-          <label>Size unit<select name="size_mode"><option value="value">₹ per trade</option><option value="shares">Shares</option></select></label>
+          <div class="field">
+            <label for="f-size">Amount per trade</label>
+            <input id="f-size" name="trade_size" type="number" min="1" step="1" inputmode="decimal" aria-describedby="h-size">
+            <p class="help" id="h-size">How much each entry buys or sells. Can't exceed cash × leverage.</p>
+          </div>
+          <div class="field">
+            <label for="f-sizemode">Measured in</label>
+            <select id="f-sizemode" name="size_mode" aria-describedby="h-sizemode"><option value="value">Rupees (₹) per trade</option><option value="shares">Number of shares</option></select>
+            <p class="help" id="h-sizemode">Whether the amount is money or a share count.</p>
+          </div>
         </div>
-        <label class="check"><input type="checkbox" name="allow_short"> Allow short trades</label>
+        <label class="check"><input type="checkbox" name="allow_short" aria-describedby="h-short"> <span>Allow short trades</span>
+          <span class="help" id="h-short">Sell first and buy back later, profiting when the price falls.</span></label>
       </fieldset>
 
       <fieldset>
-        <legend>Signals and exits</legend>
+        <legend><span class="step" aria-hidden="true">3</span> When to enter and exit</legend>
         <div class="row">
-          <label>Signal threshold<input name="signal_threshold" type="number" min="0.5" max="0.99" step="0.01"></label>
-          <label>Hold for (seconds)<input name="hold_seconds" type="number" min="0" step="0.5"></label>
+          <div class="field">
+            <label for="f-threshold">Signal threshold</label>
+            <input id="f-threshold" name="signal_threshold" type="number" min="0.5" max="0.99" step="0.01" inputmode="decimal" aria-describedby="h-threshold">
+            <p class="help" id="h-threshold">How sure the model must be (0.50–0.99) before trading. Higher = fewer, more selective trades.</p>
+          </div>
+          <div class="field">
+            <label for="f-hold">Hold seconds</label>
+            <input id="f-hold" name="hold_seconds" type="number" min="0" step="0.5" inputmode="decimal" aria-describedby="h-hold">
+            <p class="help" id="h-hold">Close a trade automatically after this many seconds. 0 = keep it open until another rule closes it.</p>
+          </div>
         </div>
         <div class="row">
-          <label>Cooldown (seconds)<input name="cooldown_seconds" type="number" min="0" step="1"></label>
-          <label>Delay to fill (ms)<input name="latency_ms" type="number" min="0" max="5000" step="50"></label>
+          <div class="field">
+            <label for="f-cooldown">Cooldown seconds</label>
+            <input id="f-cooldown" name="cooldown_seconds" type="number" min="0" step="1" inputmode="decimal" aria-describedby="h-cooldown">
+            <p class="help" id="h-cooldown">Pause after closing a trade before the next one may open.</p>
+          </div>
+          <div class="field">
+            <label for="f-latency">Latency (ms)</label>
+            <input id="f-latency" name="latency_ms" type="number" min="0" max="5000" step="50" inputmode="decimal" aria-describedby="h-latency">
+            <p class="help" id="h-latency">Simulated delay between a decision and the fill (0–5000 ms), like network lag. 1000 ms = 1 s.</p>
+          </div>
         </div>
-        <label class="check"><input type="checkbox" name="exit_on_opposite"> Exit early on the opposite signal</label>
-        <p class="hint">Hold 0 = no time exit. The delay simulates the time between a decision and the fill.</p>
+        <label class="check"><input type="checkbox" name="exit_on_opposite" aria-describedby="h-opp"> <span>Close on opposite signal</span>
+          <span class="help" id="h-opp">Exit a long when the model says SHORT, and vice versa.</span></label>
+        <label class="check"><input type="checkbox" name="add_to_position" aria-describedby="h-add"> <span>Add to position on repeat signals</span>
+          <span class="help" id="h-add">Buy/sell more each time the same signal repeats (up to cash × leverage), then close everything together on the opposite signal. Turns on “close on opposite signal”.</span></label>
       </fieldset>
 
       <fieldset>
-        <legend>Risk and timing (IST)</legend>
+        <legend><span class="step" aria-hidden="true">4</span> Safety limits <span class="help">(times in IST)</span></legend>
         <div class="row">
-          <label>Start trading at<input name="start_time" type="time" step="60"></label>
-          <label>Square off at<input name="square_off_time" type="time" step="60"></label>
+          <div class="field">
+            <label for="f-start">Start trading at</label>
+            <input id="f-start" name="start_time" type="time" step="60" aria-describedby="h-start">
+            <p class="help" id="h-start">No new trades before this time.</p>
+          </div>
+          <div class="field">
+            <label for="f-square">Close everything at</label>
+            <input id="f-square" name="square_off_time" type="time" step="60" aria-describedby="h-square">
+            <p class="help" id="h-square">All open trades are closed (squared off) at this time.</p>
+          </div>
         </div>
-        <label>Daily loss limit (₹, 0 = off)<input name="daily_loss_limit" type="number" min="0" step="100"></label>
+        <div class="field">
+          <label for="f-loss">Daily loss limit (₹)</label>
+          <input id="f-loss" name="daily_loss_limit" type="number" min="0" step="100" inputmode="decimal" aria-describedby="h-loss">
+          <p class="help" id="h-loss">Stop trading for the rest of the day once losses reach this amount. 0 = no limit.</p>
+        </div>
       </fieldset>
 
-      <details>
-        <summary>Charges</summary>
+      <details class="more">
+        <summary>Brokerage &amp; taxes <span class="help">optional</span></summary>
         <fieldset>
-          <label class="check"><input type="checkbox" name="charges.enabled"> Apply brokerage, taxes and fees</label>
+          <label class="check"><input type="checkbox" name="charges.enabled" aria-describedby="h-charges"> <span>Include brokerage, STT and exchange fees</span>
+            <span class="help" id="h-charges">Defaults approximate Dhan's NSE intraday equity charges. Turn off to see raw strategy results.</span></label>
           <div class="row">
-            <label>Brokerage (%)<input name="charges.brokerage_pct" type="number" min="0" step="0.001"></label>
-            <label>Brokerage cap (₹/order)<input name="charges.brokerage_cap" type="number" min="0" step="1"></label>
+            <div class="field"><label for="c-brok">Brokerage (%)</label>
+              <input id="c-brok" name="charges.brokerage_pct" type="number" min="0" step="0.001" inputmode="decimal" aria-describedby="h-brok">
+              <p class="help" id="h-brok">Percent of each order's value.</p></div>
+            <div class="field"><label for="c-cap">Max brokerage (₹ per order)</label>
+              <input id="c-cap" name="charges.brokerage_cap" type="number" min="0" step="1" inputmode="decimal" aria-describedby="h-cap">
+              <p class="help" id="h-cap">Brokerage is capped at this.</p></div>
           </div>
           <div class="row">
-            <label>STT on sell (%)<input name="charges.stt_sell_pct" type="number" min="0" step="0.001"></label>
-            <label>Stamp duty on buy (%)<input name="charges.stamp_buy_pct" type="number" min="0" step="0.001"></label>
+            <div class="field"><label for="c-stt">STT on sells (%)</label>
+              <input id="c-stt" name="charges.stt_sell_pct" type="number" min="0" step="0.001" inputmode="decimal" aria-describedby="h-stt">
+              <p class="help" id="h-stt">Securities transaction tax.</p></div>
+            <div class="field"><label for="c-stamp">Stamp duty on buys (%)</label>
+              <input id="c-stamp" name="charges.stamp_buy_pct" type="number" min="0" step="0.001" inputmode="decimal" aria-describedby="h-stamp">
+              <p class="help" id="h-stamp">Government duty on purchases.</p></div>
           </div>
           <div class="row">
-            <label>Exchange fee (%)<input name="charges.exchange_pct" type="number" min="0" step="0.00001"></label>
-            <label>SEBI fee (₹/crore)<input name="charges.sebi_per_crore" type="number" min="0" step="1"></label>
+            <div class="field"><label for="c-nse">NSE fee (%)</label>
+              <input id="c-nse" name="charges.exchange_pct" type="number" min="0" step="0.00001" inputmode="decimal" aria-describedby="h-nse">
+              <p class="help" id="h-nse">Exchange transaction charge.</p></div>
+            <div class="field"><label for="c-sebi">SEBI fee (₹ per crore)</label>
+              <input id="c-sebi" name="charges.sebi_per_crore" type="number" min="0" step="1" inputmode="decimal" aria-describedby="h-sebi">
+              <p class="help" id="h-sebi">Regulator's turnover fee.</p></div>
           </div>
-          <label>GST on brokerage and fees (%)<input name="charges.gst_pct" type="number" min="0" step="1"></label>
-          <p class="hint">Defaults approximate Dhan's NSE intraday equity charges. Check them against Dhan's current pricing.</p>
+          <div class="field"><label for="c-gst">GST (%)</label>
+            <input id="c-gst" name="charges.gst_pct" type="number" min="0" step="1" inputmode="decimal" aria-describedby="h-gst">
+            <p class="help" id="h-gst">Applied to brokerage and exchange/SEBI fees.</p></div>
         </fieldset>
       </details>
 
-      <div class="error" id="form-error" hidden></div>
-      <button class="primary" type="submit" id="start">Start experiment</button>
+      <div class="form-foot">
+        <div class="msg error" id="form-error" role="alert" hidden></div>
+        <button class="primary" type="submit" id="start">Start test</button>
+      </div>
     </form>
+   </div>
   </section>
 
   <div class="stack">
-    <section class="panel">
-      <h2>Experiments</h2>
-      <div class="table-wrap">
+    <details class="guide">
+      <summary>How this works &amp; how to read the results</summary>
+      <div class="guide-body">
+        <div class="guide-intro">
+          <b>What is this?</b> An <b>order-book signal engine and paper-trading simulator</b> for NSE stocks. It watches the top 20 buy and sell queues, uses a RandomForest model to predict the next short-term move (<b>LONG</b>, <b>SHORT</b> or <b>FLAT</b>), and trades <b>virtual money</b> on those predictions, including NSE brokerage and taxes, so you can test rules without risking real capital.
+          <p><b>Three steps:</b> (1) choose <b>Replay past days</b> or <b>Live market</b>; (2) pick a stock, budget and rules; (3) press <b>Start test</b>. Its full results open straight away, and every test is summarised on the <b>Overview</b> tab, with profit/loss, win rate, the equity chart and every trade.</p>
+        </div>
+        <div class="guide-grid">
+          <div>
+            <h4>Replay vs live</h4>
+            <p><b>Replay</b> runs on market days already recorded on this computer and finishes in seconds.</p>
+            <p><b>Live</b> uses real-time prices right now and keeps running until you press Stop.</p>
+          </div>
+          <div>
+            <h4>Key settings</h4>
+            <p><b>Signal threshold:</b> how confident the model must be; 0.75+ means fewer, cleaner trades and lower fees.</p>
+            <p><b>Hold seconds:</b> time limit per trade (0 = none). <b>Latency:</b> pretend network delay before fills.</p>
+          </div>
+          <div>
+            <h4>Reading the symbols</h4>
+            <ul class="legend-list">
+              <li><span class="pos">▲ +₹120</span> profit &nbsp; <span class="neg">▼ −₹80</span> loss</li>
+              <li><span class="side LONG">LONG</span> buy &nbsp; <span class="side SHORT">SHORT</span> sell &nbsp; <span class="side FLAT">FLAT</span> no trade</li>
+              <li><span class="badge running">Running</span> <span class="badge completed">Completed</span> <span class="badge stopped">Stopped</span></li>
+              <li><span class="badge interrupted">Interrupted</span> <span class="badge failed">Failed</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <section class="panel" aria-labelledby="list-title">
+      <h2 id="list-title">Your tests</h2>
+      <p class="lead">Sorted by net profit. Select a test to see its full results.</p>
+      <div class="table-wrap" id="list-wrap" hidden>
         <table>
+          <caption class="sr-only">All paper-trading tests</caption>
           <thead><tr>
-            <th>Name</th><th>Mode</th><th>Status</th><th class="num">Net P&amp;L</th><th class="num">Return</th>
-            <th class="num">Trades</th><th class="num">Win rate</th><th class="num">Charges</th><th class="num">Max DD</th><th>Started</th>
+            <th scope="col">Name</th><th scope="col">Mode</th><th scope="col">Status</th><th scope="col" class="num">Net P&amp;L</th><th scope="col" class="num">Return</th>
+            <th scope="col" class="num">Trades</th><th scope="col" class="num">Win rate</th><th scope="col" class="num">Fees</th><th scope="col" class="num">Max drop</th><th scope="col">Started</th>
           </tr></thead>
           <tbody id="list"></tbody>
         </table>
       </div>
-      <div class="empty" id="list-empty">No experiments yet. Pick your settings and start one.</div>
+      <div class="loading" id="list-loading"><span class="spinner" aria-hidden="true"></span> Loading tests…</div>
+      <div class="empty" id="list-empty" hidden><b>No tests yet</b>Pick a stock and settings on the left, then press Start test.</div>
+      <div class="msg error" id="list-error" role="alert" hidden></div>
     </section>
 
-    <section class="panel" id="detail" hidden>
-      <div class="detail-head">
-        <h2 id="d-name"></h2><span class="badge" id="d-status"></span>
-        <div class="actions">
-          <button class="ghost danger" id="d-stop" hidden>Stop</button>
-          <button class="ghost" id="d-clone">Use these settings</button>
-          <a class="ghost" id="d-csv" download>Download trades (CSV)</a>
-          <button class="ghost danger" id="d-delete">Delete</button>
-        </div>
-      </div>
-      <div class="progress" id="d-progress" hidden><div></div></div>
-      <div class="error" id="d-error" hidden></div>
-      <div class="live-strip" id="d-live" hidden></div>
-      <div class="cards" id="d-cards"></div>
-      <h3>Equity (marked to the price a position could close at)</h3>
-      <div class="chart-box"><canvas id="chart"></canvas><div class="tip" id="tip"></div></div>
-      <div id="d-days-wrap">
-        <h3>By day</h3>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Date</th><th class="num">Trades</th><th class="num">Net P&amp;L</th><th class="num">Charges</th></tr></thead>
-          <tbody id="d-days"></tbody>
-        </table></div>
-      </div>
-      <h3 id="d-trades-title">Recent trades</h3>
-      <div class="table-wrap scroll"><table>
-        <thead><tr><th>Side</th><th class="num">Qty</th><th>Entry</th><th class="num">Entry ₹</th><th>Exit</th>
-          <th class="num">Exit ₹</th><th class="num">Gross</th><th class="num">Charges</th><th class="num">Net</th><th>Exit reason</th></tr></thead>
-        <tbody id="d-trades"></tbody>
-      </table></div>
-      <h3>Settings</h3>
-      <div class="settings" id="d-settings"></div>
-      <p class="note">Fills assume your orders take displayed liquidity instantly and do not move the market. Real fills are usually a little worse.</p>
-    </section>
   </div>
+</main>
 </div>
 
 <script>
 "use strict";
 const $ = (sel) => document.querySelector(sel);
 const form = $("#form");
-const state = { meta: null, mode: "replay", selected: null, detail: null, timer: null };
+const state = { meta: null, mode: "replay", selected: null, detail: null, timer: null, listLoaded: false,
+                view: "overview", hasItems: false, ovScroll: 0, openedInApp: false };
 
 // ---- formatting -----------------------------------------------------------------
+const MINUS = "−";
 const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
 const inr0 = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const num = new Intl.NumberFormat("en-IN");
 const money = (v, whole) => v == null ? "–" : (whole ? inr0 : inr).format(v);
-const signed = (v) => v == null ? "–" : Math.abs(v) < 0.005 ? inr.format(0) : (v > 0 ? "+" : "") + inr.format(v);
-const pct = (v, digits = 2) => v == null ? "–" : `${v > 0 ? "+" : ""}${v.toFixed(digits)}%`;
+// Profit / loss is shown with an arrow and an explicit sign so it never relies on colour.
+const signed = (v) => v == null ? "–" : Math.abs(v) < 0.005 ? inr.format(0)
+  : v > 0 ? `▲ +${inr.format(v)}` : `▼ ${MINUS}${inr.format(-v)}`;
+const pct = (v, digits = 2) => v == null ? "–" : Math.abs(v) < 0.5 * 10 ** -digits ? `${(0).toFixed(digits)}%`
+  : v > 0 ? `▲ +${v.toFixed(digits)}%` : `▼ ${MINUS}${(-v).toFixed(digits)}%`;
 const plain = (v, digits = 1) => v == null ? "–" : `${v.toFixed(digits)}%`;
-const tone = (v) => v == null || Math.abs(v) < 0.005 ? "" : v > 0 ? "pos" : "neg";
+const tone = (v) => v == null || Math.abs(v) < 0.005 ? "zero" : v > 0 ? "pos" : "neg";
 const istTime = (ms) => new Date(ms).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour12: false });
 const istDateTime = (ms) => new Date(ms).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour12: false,
   day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const started = (iso) => iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour12: false,
   day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "–";
+const STATUS_TEXT = { running: "Running", completed: "Completed", stopped: "Stopped", failed: "Failed", interrupted: "Interrupted" };
+const statusText = (s) => STATUS_TEXT[s] || s;
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -325,22 +710,48 @@ function setMode(mode) {
   state.mode = mode;
   for (const b of form.querySelectorAll(".segmented button")) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
   const live = state.meta?.live;
-  $("#mode-hint").textContent = mode === "replay"
-    ? "Runs your settings over days you have already recorded. Takes seconds, so try many variations."
+  const hint = $("#mode-hint");
+  const blocked = mode === "live" && !live?.available;
+  hint.classList.toggle("blocked", blocked);
+  hint.textContent = mode === "replay"
+    ? "Replay tests your rules on market days already saved on this computer. It runs in seconds, so you can compare ideas quickly."
     : live?.available
-      ? `Trades fake money on the live feed until you press Stop.${live.connected ? "" : " The feed is not connected right now."}`
-      : "Live paper trading needs the Dhan feed. Restart without --no-feed to enable it.";
+      ? `Live uses virtual money on real-time prices and keeps running until you press Stop.${live.connected ? "" : " The market feed is reconnecting; the test will start receiving prices once it is back."}`
+      : "Live trading is unavailable: the portal was started with --no-feed. Restart it without --no-feed to trade live, or switch to Replay.";
   $("#days-box").hidden = mode !== "replay";
   renderInstruments();
-  $("#start").disabled = mode === "live" && !live?.available;
+  updateStartButton();
+}
+
+function updateStartButton() {
+  const live = state.meta?.live;
+  if ($("#start").getAttribute("aria-busy") === "true") return;
+  $("#start").disabled = (state.mode === "live" && !live?.available) || !state.meta?.models.length;
+}
+
+function instrumentLabel(segment, sid, fallbackName) {
+  if (fallbackName && fallbackName !== `${segment}:${sid}`) return fallbackName;
+  const key = `${segment}:${sid}`;
+  const found = (state.meta?.live?.instruments || []).find((i) => `${i.exchange_segment}:${i.security_id}` === key)
+    || (state.meta?.sessions || []).find((s) => `${s.exchange_segment}:${s.security_id}` === key);
+  return found?.instrument_name || key;
+}
+
+function displayExperimentName(x) {
+  const stock = x.instrument_name || instrumentLabel(x.exchange_segment, x.security_id);
+  const autoPrefix = `${x.mode} ${x.security_id} `;
+  if (x.name && x.name.startsWith(autoPrefix)) return `${x.mode} ${stock} ` + x.name.slice(autoPrefix.length);
+  return x.name || `${x.mode} ${stock}`;
 }
 
 function instrumentsFor(mode) {
   const meta = state.meta;
-  if (mode === "live") return meta.live.instruments.map((i) => ({ ...i, label: `${i.exchange_segment}:${i.security_id}` }));
-  const seen = new Map();
-  for (const s of meta.sessions) seen.set(`${s.exchange_segment}:${s.security_id}`, s);
-  return [...seen.values()].map((s) => ({ ...s, label: `${s.exchange_segment}:${s.security_id}` }));
+  const list = mode === "live"
+    ? meta.live.instruments
+    : [...new Map(meta.sessions.map((s) => [`${s.exchange_segment}:${s.security_id}`, s])).values()];
+  return list
+    .map((i) => ({ ...i, label: i.instrument_name || `${i.exchange_segment}:${i.security_id}` }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 }
 
 function renderInstruments() {
@@ -349,7 +760,7 @@ function renderInstruments() {
   select.replaceChildren(...instrumentsFor(state.mode).map((i) =>
     el("option", { value: `${i.exchange_segment}:${i.security_id}`, text: i.label })));
   if ([...select.options].some((o) => o.value === previous)) select.value = previous;
-  if (!select.options.length) select.append(el("option", { value: "", text: state.mode === "replay" ? "No recordings yet" : "No instruments subscribed" }));
+  if (!select.options.length) select.append(el("option", { value: "", text: state.mode === "replay" ? "No recordings yet" : "No stocks subscribed" }));
   renderDays();
 }
 
@@ -359,8 +770,8 @@ function renderDays() {
   const box = $("#days");
   box.replaceChildren(...days.map((d) => el("label", { class: "check" },
     el("input", { type: "checkbox", value: d.date, ...(($("#all-days").checked) ? { checked: "" } : {}) }),
-    d.date, el("span", { class: "meta", text: `${num.format(d.rows)} rows` }))));
-  if (!days.length) box.append(el("span", { class: "hint", text: "Record data with python -m src.main --record" }));
+    el("span", { text: d.date }), el("span", { class: "meta", text: `${num.format(d.rows)} snapshots` }))));
+  if (!days.length) box.append(el("span", { class: "help", text: "No recorded days for this stock. Record data with: python -m src.main --record" }));
   syncDayBoxes();
 }
 
@@ -384,36 +795,43 @@ function collect() {
     starting_capital: number("starting_capital"), size_mode: value("size_mode"), trade_size: number("trade_size"),
     leverage: number("leverage"), allow_short: field("allow_short").checked,
     signal_threshold: number("signal_threshold"), hold_seconds: number("hold_seconds"),
-    exit_on_opposite: field("exit_on_opposite").checked, cooldown_seconds: number("cooldown_seconds"),
+    exit_on_opposite: field("exit_on_opposite").checked, add_to_position: field("add_to_position").checked,
+    cooldown_seconds: number("cooldown_seconds"),
     daily_loss_limit: number("daily_loss_limit"), start_time: value("start_time"),
     square_off_time: value("square_off_time"), latency_ms: number("latency_ms"), charges,
   };
 }
 
+function clearInvalid() { for (const i of form.querySelectorAll("[aria-invalid]")) i.removeAttribute("aria-invalid"); }
+function markInvalid(name) { const i = field(name); if (i) { i.setAttribute("aria-invalid", "true"); i.focus(); } }
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const error = $("#form-error");
-  error.hidden = true;
+  $("#form-error").hidden = true;
+  clearInvalid();
   const payload = collect();
-  if (!payload.model) return showFormError("Add a trained model file to the models folder first.");
-  if (!payload.security_id) return showFormError("Choose an instrument.");
-  if (state.mode === "replay" && !$("#all-days").checked && !payload.days.length) return showFormError("Choose at least one day.");
+  if (!payload.model) return showFormError("No model file is available. Train a RandomForest model and place its .joblib file in the portal's models folder (--models-dir).");
+  if (!payload.security_id) { markInvalid("instrument"); return showFormError("Choose a stock."); }
+  if (state.mode === "replay" && !$("#all-days").checked && !payload.days.length) return showFormError("Choose at least one day, or tick “Use every recorded day”.");
   if (payload.size_mode === "value" && payload.trade_size > payload.starting_capital * payload.leverage) {
     const maxAllowed = payload.starting_capital * payload.leverage;
-    return showFormError(`Trade size (Rs ${num.format(payload.trade_size)}) cannot exceed Starting Capital x Leverage (Rs ${num.format(maxAllowed)}).`);
+    markInvalid("trade_size");
+    return showFormError(`Amount per trade (₹${num.format(payload.trade_size)}) cannot be more than starting cash × leverage (₹${num.format(maxAllowed)}).`);
   }
   const button = $("#start");
   button.disabled = true;
-  button.textContent = "Starting…";
+  button.setAttribute("aria-busy", "true");
+  button.replaceChildren(el("span", { class: "spinner", "aria-hidden": "true" }), " Starting…");
   try {
     const { id } = await api("/api/experiments", { method: "POST", body: JSON.stringify(payload) });
     await refreshList();
-    select(id);
+    openTest(id);
   } catch (e) {
     showFormError(e.message);
   } finally {
-    button.disabled = false;
-    button.textContent = "Start experiment";
+    button.removeAttribute("aria-busy");
+    button.textContent = "Start test";
+    updateStartButton();
   }
 });
 
@@ -425,14 +843,38 @@ function showFormError(message) {
 
 // ---- list -------------------------------------------------------------------------
 async function refreshList() {
-  const items = await api("/api/experiments");
+  let items;
+  try {
+    items = await api("/api/experiments");
+  } catch (e) {
+    $("#list-loading").hidden = true;
+    const err = $("#list-error");
+    err.textContent = `Could not load tests: ${e.message}. Retrying automatically…`;
+    err.hidden = false;
+    throw e;
+  }
+  $("#list-error").hidden = true;
+  $("#list-loading").hidden = true;
+  items.sort((a, b) => (b.net_pnl ?? -Infinity) - (a.net_pnl ?? -Infinity));
   $("#list-empty").hidden = items.length > 0;
+  $("#list-wrap").hidden = items.length === 0;
+  updateOverview(items);
+  // Only rebuild the table when something visible changed, so the 2 s poll is a no-op most of the time.
+  const signature = JSON.stringify([state.selected, items.map((x) =>
+    [x.id, x.name, x.status, x.progress, x.net_pnl, x.return_pct, x.trades, x.win_rate, x.charges, x.max_drawdown_pct])]);
+  if (signature === state.listSig) return;
+  state.listSig = signature;
+  const active = document.activeElement;
+  const focusedId = $("#list").contains(active) ? active.dataset?.id : null;
   $("#list").replaceChildren(...items.map((x) => {
-    const row = el("tr", { class: `clickable${x.id === state.selected ? " selected" : ""}` },
-      el("td", { text: x.name }),
+    const isSel = x.id === state.selected;
+    const btn = el("button", { class: "rowbtn", type: "button", "data-id": x.id, text: displayExperimentName(x),
+      ...(isSel ? { "aria-current": "true" } : {}) });
+    const row = el("tr", { class: `clickable${isSel ? " selected" : ""}` },
+      el("td", {}, btn),
       el("td", { text: x.mode === "live" ? "Live" : "Replay" }),
       el("td", {}, el("span", { class: `badge ${x.status}`,
-        text: x.status === "running" && x.mode === "replay" ? `running ${Math.round(x.progress * 100)}%` : x.status })),
+        text: x.status === "running" && x.mode === "replay" ? `Running ${Math.round(x.progress * 100)}%` : statusText(x.status) })),
       el("td", { class: `num ${tone(x.net_pnl)}`, text: signed(x.net_pnl) }),
       el("td", { class: `num ${tone(x.return_pct)}`, text: pct(x.return_pct, 3) }),
       el("td", { class: "num", text: num.format(x.trades ?? 0) }),
@@ -440,78 +882,148 @@ async function refreshList() {
       el("td", { class: "num", text: money(x.charges) }),
       el("td", { class: "num", text: plain(x.max_drawdown_pct, 2) }),
       el("td", { text: started(x.created) }));
-    row.addEventListener("click", () => select(x.id));
+    row.addEventListener("click", () => openTest(x.id));
     return row;
   }));
+  // Keep keyboard focus on the same test across a rebuild, but never scroll: a plain focus() scrolls the
+  // button into view, which is what used to yank the page back up every 2 s.
+  if (focusedId) $(`#list .rowbtn[data-id="${CSS.escape(focusedId)}"]`)?.focus({ preventScroll: true });
 }
 
-// ---- detail -----------------------------------------------------------------------
+function rankPreviewTrades(trades) {
+  const profits = trades.filter((t) => t.net_pnl > 0).sort((a, b) => b.net_pnl - a.net_pnl);
+  const losses = trades.filter((t) => t.net_pnl <= 0).sort((a, b) => b.net_pnl - a.net_pnl);
+  const lossCap = profits.length ? Math.max(5, Math.floor(profits.length / 4)) : 15;
+  return [...profits, ...losses.slice(0, lossCap)];
+}
 async function select(id) {
   state.selected = id;
   clearTimeout(state.timer);
   for (const r of $("#list").children) r.classList.remove("selected");
+  for (const c of $("#ov-cards").children) c.classList.toggle("selected", c.dataset.id === id);
+  $("#d-action-error").hidden = true;
   await loadDetail();
-  refreshList();
+  refreshList().catch(() => {});
+}
+
+// User picked a test (card, table row or comparison bar): its full results replace the overview cards.
+// Navigation goes through the URL hash, so the browser's Back button returns to where you were.
+function openTest(id) {
+  if (state.view === "overview") state.ovScroll = scrollY;
+  state.openedInApp = true;
+  const hash = `#test/${encodeURIComponent(id)}`;
+  if (location.hash === hash) route(); else location.hash = hash;
+}
+
+// Show or hide each block for the current view. Called on navigation and when the list changes.
+function applyView() {
+  const v = state.view;
+  $("#view-overview").hidden = v === "log";
+  $("#main").hidden = v !== "log";
+  $("#overview").hidden = v !== "overview" || !state.hasItems;
+  $("#ov-empty").hidden = v !== "overview" || state.hasItems || !state.listLoaded;
+  if (v !== "test") $("#detail").hidden = true;
+  for (const a of document.querySelectorAll("nav.tabs a")) {
+    if (a.dataset.view === (v === "log" ? "log" : "overview")) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+}
+
+function route() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  const prev = state.view;
+  const m = h.match(/^test\/(.+)$/);
+  if (h === "log") state.view = "log";
+  else if (m) state.view = "test";
+  else if (h === "" || h === "overview") state.view = "overview";
+  else return; // some other in-page anchor (e.g. the skip link): leave the view alone
+  if (state.view !== "test") { clearTimeout(state.timer); state.openedInApp = false; }
+  applyView();
+  if (m) {
+    const id = m[1];
+    if (state.detail?.id === id && state.selected === id) { $("#detail").hidden = false; loadDetail(); }
+    else { $("#detail").hidden = true; state.detail = null; }
+    window.scrollTo(0, 0);
+    if (state.detail?.id !== id || state.selected !== id) select(id).then(() => $("#d-name").focus({ preventScroll: true }));
+    else $("#d-name").focus({ preventScroll: true });
+  } else {
+    window.scrollTo(0, state.view === "overview" && prev !== "overview" ? state.ovScroll : 0);
+  }
 }
 
 async function loadDetail() {
   if (!state.selected) return;
+  const id = state.selected;
   let d;
   try {
-    d = await api(`/api/experiments/${state.selected}`);
+    d = await api(`/api/experiments/${id}`);
   } catch {
+    if (state.selected !== id) return;
     $("#detail").hidden = true;
     state.selected = null;
+    if (state.view === "test") location.replace("#overview");
     return;
   }
+  if (state.selected !== id) return;
   state.detail = d;
+  ovCache.set(d.id, d);
   renderDetail(d);
-  if (d.status === "running") state.timer = setTimeout(loadDetail, d.mode === "live" ? 1000 : 400);
+  clearTimeout(state.timer);
+  if (d.status === "running" && state.view === "test") state.timer = setTimeout(loadDetail, d.mode === "live" ? 1000 : 400);
 }
+
+function sideChip(side) { return el("span", { class: `side ${side || "WAIT"}`, text: side || "WAITING" }); }
 
 function renderDetail(d) {
   const m = d.metrics;
-  $("#detail").hidden = false;
-  $("#d-name").textContent = d.name;
+  $("#detail").hidden = state.view !== "test";
+  $("#d-name").textContent = displayExperimentName(d);
+  $("#d-stock").textContent = instrumentLabel(d.config.exchange_segment, d.config.security_id, d.instrument_name);
   const badge = $("#d-status");
   badge.className = `badge ${d.status}`;
-  badge.textContent = d.status;
+  badge.textContent = statusText(d.status);
+  $("#d-gist").textContent = `${verdictOf(d).text.replace(/^\S+ /, "")}. ${gistSentence(d)}`;
   $("#d-stop").hidden = d.status !== "running";
   $("#d-delete").hidden = d.status === "running";
   $("#d-csv").href = `/api/experiments/${d.id}/trades.csv`;
 
-  const bar = $("#d-progress");
-  bar.hidden = !(d.mode === "replay" && d.status === "running");
-  bar.firstElementChild.style.width = `${Math.round(d.progress * 100)}%`;
+  const wrap = $("#d-progress");
+  wrap.hidden = !(d.mode === "replay" && d.status === "running");
+  const p100 = Math.round(d.progress * 100);
+  wrap.querySelector(".progress div").style.width = `${p100}%`;
+  wrap.querySelector(".progress").setAttribute("aria-valuenow", String(p100));
+  $("#d-progress-pct").textContent = `${p100}%`;
   const err = $("#d-error");
   err.hidden = !d.error;
-  err.textContent = d.error ? `Failed: ${d.error}` : "";
+  err.textContent = d.error ? `This test failed: ${d.error}` : "";
 
   const live = $("#d-live");
   live.hidden = !(d.mode === "live" && d.status === "running");
   if (!live.hidden) {
     const p = d.prediction, pos = d.position;
     live.replaceChildren(
-      el("span", {}, "Signal ", el("span", { class: `signal ${p?.signal ?? ""}`, text: p?.signal ?? "waiting" })),
-      el("span", { text: p ? `P(up) ${p.p_up.toFixed(2)} · P(flat) ${p.p_flat.toFixed(2)} · P(down) ${p.p_down.toFixed(2)}` : "No prediction yet" }),
-      el("span", { text: pos ? `Open ${pos.side} ${num.format(pos.qty)} @ ${pos.entry_price.toFixed(2)}, mark ${pos.mark_price.toFixed(2)}` : "No open position" }),
-      ...(pos ? [el("span", { class: tone(pos.unrealized_pnl), text: `Unrealised ${signed(pos.unrealized_pnl)}` })] : []),
-      ...(d.halted ? [el("span", { class: "neg", text: `Paused: ${d.halted}` })] : []));
+      el("div", {}, el("span", { class: "k", text: "Current signal" }), sideChip(p?.signal)),
+      el("div", {}, el("span", { class: "k", text: "Model probabilities" }),
+        p ? `▲ up ${p.p_up.toFixed(2)} · – flat ${p.p_flat.toFixed(2)} · ▼ down ${p.p_down.toFixed(2)}` : "Waiting for the first prediction…"),
+      el("div", {}, el("span", { class: "k", text: "Open position" }),
+        ...(pos ? [sideChip(pos.side), ` ${num.format(pos.qty)} @ ${pos.entry_price.toFixed(2)}, now ${pos.mark_price.toFixed(2)}`] : ["None"])),
+      ...(pos ? [el("div", {}, el("span", { class: "k", text: "Unrealised P&L" }), el("span", { class: tone(pos.unrealized_pnl), text: signed(pos.unrealized_pnl) }))] : []),
+      ...(d.halted ? [el("div", { class: "halt", text: `‖ Trading paused: ${d.halted}` })] : []));
   }
 
   const cards = [
-    ["Net P&L", signed(m.net_pnl), tone(m.net_pnl), `Final equity ${money(m.final_equity, true)}`],
-    ["Return", pct(m.return_pct, 3), tone(m.return_pct), `on ${money(d.config.starting_capital, true)}`],
-    ["Trades", num.format(m.trades), "", `${m.long_trades} long · ${m.short_trades} short`],
-    ["Win rate", plain(m.win_rate), "", `${m.wins} wins · ${m.losses} losses`],
-    ["Gross P&L", signed(m.gross_pnl), tone(m.gross_pnl), "before charges"],
-    ["Charges", money(m.charges), "", m.trades ? `${money(m.charges / m.trades)} per trade` : ""],
-    ["Max drawdown", plain(m.max_drawdown_pct, 2), "", money(m.max_drawdown)],
-    ["Profit factor", m.profit_factor == null ? "–" : m.profit_factor.toFixed(2), "", "net wins ÷ net losses"],
-    ["Avg hold", m.avg_hold_s == null ? "–" : `${m.avg_hold_s.toFixed(1)} s`, "", `${num.format(m.ticks)} book updates`],
+    ["Money made / lost (net)", signed(m.net_pnl), tone(m.net_pnl), `after fees · ended with ${money(m.final_equity, true)}`, true],
+    ["Return", pct(m.return_pct, 3), tone(m.return_pct), `of the ${money(d.config.starting_capital, true)} you started with`, true],
+    ["Trades", num.format(m.trades), "", `${m.long_trades} bets on a rise · ${m.short_trades} on a fall`],
+    ["Win rate", plain(m.win_rate), "", `${m.wins} made money · ${m.losses} didn't`],
+    ["Before fees (gross)", signed(m.gross_pnl), tone(m.gross_pnl), "what the trades made on their own"],
+    ["Fees & taxes", money(m.charges), "", m.trades ? `${money(m.charges / m.trades)} per trade, paid even on losers` : "no trades yet"],
+    ["Worst dip (drawdown)", plain(m.max_drawdown_pct, 2), "", `biggest fall from a high: ${money(m.max_drawdown)}`],
+    ["Profit factor", m.profit_factor == null ? "–" : m.profit_factor.toFixed(2), "", "₹ won per ₹1 lost; above 1 is good"],
+    ["Avg time in a trade", m.avg_hold_s == null ? "–" : `${m.avg_hold_s.toFixed(1)} s`, "", `${num.format(m.ticks)} price updates seen`],
   ];
-  $("#d-cards").replaceChildren(...cards.map(([k, v, t, s]) =>
-    el("div", { class: "card" }, el("div", { class: "k", text: k }), el("div", { class: `v ${t}`, text: v }), el("div", { class: "s", text: s }))));
+  $("#d-cards").replaceChildren(...cards.map(([k, v, t, s, hero]) =>
+    el("div", { class: `card${hero ? " hero" : ""}` }, el("div", { class: "k", text: k }), el("div", { class: `v ${t}`, text: v, title: v }), el("div", { class: "s", text: s }))));
 
   drawChart(d.equity, d.config.starting_capital);
 
@@ -520,10 +1032,12 @@ function renderDetail(d) {
     el("td", { text: x.date }), el("td", { class: "num", text: num.format(x.trades) }),
     el("td", { class: `num ${tone(x.net_pnl)}`, text: signed(x.net_pnl) }), el("td", { class: "num", text: money(x.charges) }))));
 
-  $("#d-trades-title").textContent = m.trades > d.recent_trades.length
-    ? `Latest ${d.recent_trades.length} of ${num.format(m.trades)} trades (download the CSV for all)` : "Trades";
-  $("#d-trades").replaceChildren(...d.recent_trades.map((t) => el("tr", {},
-    el("td", { class: t.side === "LONG" ? "pos" : "neg", text: t.side }),
+  const shownTrades = rankPreviewTrades(d.recent_trades);
+  $("#d-trades-title").textContent = m.trades > shownTrades.length
+    ? `Trades: best first (${shownTrades.length} of ${num.format(m.trades)} shown, download the CSV for all)`
+    : "Trades: best first";
+  $("#d-trades").replaceChildren(...shownTrades.map((t) => el("tr", {},
+    el("td", {}, sideChip(t.side)),
     el("td", { class: "num", text: num.format(t.qty) }),
     el("td", { text: istDateTime(t.entry_ms) }), el("td", { class: "num", text: t.entry_price.toFixed(2) }),
     el("td", { text: istTime(t.exit_ms) }), el("td", { class: "num", text: t.exit_price.toFixed(2) }),
@@ -531,51 +1045,300 @@ function renderDetail(d) {
     el("td", { class: "num", text: money(t.charges) }),
     el("td", { class: `num ${tone(t.net_pnl)}`, text: signed(t.net_pnl) }),
     el("td", { text: t.exit_reason }))));
-  if (!d.recent_trades.length) $("#d-trades").append(el("tr", {}, el("td", { colspan: "10", class: "empty", text: "No trades yet" })));
+  if (!d.recent_trades.length) $("#d-trades").append(el("tr", {}, el("td", { colspan: "10", class: "empty",
+    text: d.status === "running" ? "No trades yet. They will appear here as the test runs." : "This test made no trades. Try a lower signal threshold or a longer trading window." })));
 
   const c = d.config;
+  const stockName = instrumentLabel(c.exchange_segment, c.security_id, d.instrument_name);
   const settings = [
-    ["Mode", c.mode], ["Instrument", `${c.exchange_segment}:${c.security_id}`], ["Model", c.model],
+    ["Mode", c.mode === "live" ? "Live" : "Replay"], ["Stock", stockName], ["Model file", c.model],
     ["Days", c.mode === "live" ? "live" : c.days.length ? c.days.join(", ") : "all recorded"],
-    ["Capital", money(c.starting_capital, true)],
-    ["Trade size", c.size_mode === "value" ? `${money(c.trade_size, true)} per trade` : `${num.format(c.trade_size)} shares`],
-    ["Leverage", `${c.leverage}×`], ["Shorts", c.allow_short ? "allowed" : "off"],
-    ["Threshold", c.signal_threshold], ["Hold", c.hold_seconds ? `${c.hold_seconds} s` : "no time exit"],
-    ["Opposite signal exit", c.exit_on_opposite ? "on" : "off"], ["Cooldown", `${c.cooldown_seconds} s`],
+    ["Starting cash", money(c.starting_capital, true)],
+    ["Amount per trade", c.size_mode === "value" ? `${money(c.trade_size, true)} per trade` : `${num.format(c.trade_size)} shares`],
+    ["Leverage", `${c.leverage}×`], ["Short trades", c.allow_short ? "allowed" : "off"],
+    ["Signal threshold", c.signal_threshold], ["Hold seconds", c.hold_seconds ? `${c.hold_seconds} s` : "no limit"],
+    ["Close on opposite signal", c.exit_on_opposite ? "yes" : "no"],
+    ["Repeat same signal", c.add_to_position ? "add to position" : "ignore while open"],
+    ["Cooldown", `${c.cooldown_seconds} s`],
     ["Daily loss limit", c.daily_loss_limit ? money(c.daily_loss_limit, true) : "off"],
-    ["Trading window", `${c.start_time.slice(0, 5)}–${c.square_off_time.slice(0, 5)}`],
-    ["Fill delay", `${c.latency_ms} ms`], ["Charges", c.charges.enabled ? "on" : "off"],
+    ["Trading window (IST)", `${c.start_time.slice(0, 5)}–${c.square_off_time.slice(0, 5)}`],
+    ["Latency", `${c.latency_ms} ms`], ["Brokerage & taxes", c.charges.enabled ? "included" : "off"],
   ];
-  $("#d-settings").replaceChildren(...settings.map(([k, v]) => el("div", {}, el("span", { text: k }), el("span", { text: String(v) }))));
+  $("#d-settings").replaceChildren(...settings.map(([k, v]) => el("div", {}, el("dt", { text: k }), el("dd", { text: String(v) }))));
+}
+
+function showActionError(message) {
+  const e = $("#d-action-error");
+  e.textContent = message;
+  e.hidden = false;
 }
 
 $("#d-stop").addEventListener("click", async () => {
-  $("#d-stop").disabled = true;
-  try { await api(`/api/experiments/${state.selected}/stop`, { method: "POST" }); } catch (e) { alert(e.message); }
-  $("#d-stop").disabled = false;
+  const b = $("#d-stop");
+  b.disabled = true;
+  b.replaceChildren(el("span", { class: "spinner", "aria-hidden": "true" }), " Stopping…");
+  try { await api(`/api/experiments/${state.selected}/stop`, { method: "POST" }); } catch (e) { showActionError(e.message); }
+  b.disabled = false;
+  b.textContent = "■ Stop test";
   await loadDetail();
-  refreshList();
+  refreshList().catch(() => {});
 });
 $("#d-delete").addEventListener("click", async () => {
-  if (!confirm(`Delete "${state.detail.name}"? This removes its saved results.`)) return;
-  try { await api(`/api/experiments/${state.selected}`, { method: "DELETE" }); } catch (e) { return alert(e.message); }
+  if (!confirm(`Delete "${displayExperimentName(state.detail)}"? This removes its saved results.`)) return;
+  try { await api(`/api/experiments/${state.selected}`, { method: "DELETE" }); } catch (e) { return showActionError(e.message); }
   state.selected = null;
+  state.detail = null;
   $("#detail").hidden = true;
-  refreshList();
+  location.replace("#overview");
+  refreshList().catch(() => {});
+});
+$("#d-back").addEventListener("click", () => {
+  if (state.openedInApp) history.back(); else location.hash = "#overview";
 });
 $("#d-clone").addEventListener("click", () => {
   const c = state.detail.config;
+  location.hash = "#log";
+  route();
   setMode(c.mode);
-  fillForm({ ...c, name: "" });
+  fillForm({ ...c, name: "", add_to_position: Boolean(c.add_to_position) });
   field("instrument").value = `${c.exchange_segment}:${c.security_id}`;
   $("#all-days").checked = !c.days.length;
   renderDays();
   for (const cb of $("#days").querySelectorAll("input")) cb.checked = !c.days.length || c.days.includes(cb.value);
-  form.scrollIntoView({ behavior: "smooth" });
-  field("name").focus();
+  window.scrollTo(0, 0);
+  field("name").focus({ preventScroll: true });
 });
 
-// ---- equity chart -------------------------------------------------------------------
+// ---- overview: plain-English gist of every test -------------------------------------
+// Full details (needed for starting cash, dates, wins/losses, the balance curve) are fetched once per
+// finished test and cached; only running tests are refetched, and never more than one sweep at a time.
+const ovCache = new Map();
+let ovBusy = false, ovSig = "", ovItems = [], ovUid = 0, ovFilter = "top";
+const NS = "http://www.w3.org/2000/svg";
+const svgEl = (tag, attrs = {}) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+const rupees = (v) => (Math.abs(v) >= 10 ? inr0 : inr).format(Math.abs(v));
+const dayLabel = (ms) => new Date(ms).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
+const isoDayLabel = (iso) => new Date(`${iso}T12:00:00+05:30`).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
+
+// Day labels covered by a test. Formatting a date is slow (~1,500 equity points × 3 uses × every card took
+// seconds), so only format when the IST calendar day changes, and cache the result per detail object.
+const IST_MS = 5.5 * 3600 * 1000, DAY_MS = 86400 * 1000;
+const daysCache = new WeakMap();
+function testedDays(d) {
+  if (d && daysCache.has(d)) return daysCache.get(d);
+  const days = [];
+  let lastDay = null;
+  for (const [ms] of d?.equity || []) {
+    const day = Math.floor((ms + IST_MS) / DAY_MS);
+    if (day !== lastDay) { lastDay = day; days.push(dayLabel(ms)); }
+  }
+  if (!days.length && d?.config?.days?.length) days.push(...d.config.days.map(isoDayLabel));
+  if (d) daysCache.set(d, days);
+  return days;
+}
+function whenText(d) {
+  const days = testedDays(d);
+  if (!days.length) return d?.mode === "live" ? "today" : "on the recorded days";
+  return days.length === 1 ? `on ${days[0]}` : `over ${days.length} days (${days[0]} – ${days[days.length - 1]})`;
+}
+
+function verdictOf(x) {
+  if (x.status === "running") return { cls: "running", text: "▶ Still running" };
+  if (x.status === "failed") return { cls: "failed", text: "✕ Failed" };
+  const net = x.metrics?.net_pnl ?? x.net_pnl ?? 0;
+  if (net >= 0.5) return { cls: "up", text: "▲ Profitable" };
+  if (net <= -0.5) return { cls: "down", text: "▼ Lost money" };
+  return { cls: "even", text: "= Broke even" };
+}
+
+// One or two sentences a non-trader can read: what was tested, what happened, why.
+function gistSentence(d) {
+  const m = d.metrics || {};
+  const stock = d.instrument_name || instrumentLabel(d.config.exchange_segment, d.config.security_id);
+  const cap = inr0.format(d.config.starting_capital);
+  const n = m.trades ?? d.trades ?? 0, wins = m.wins ?? 0;
+  const net = m.net_pnl ?? d.net_pnl ?? 0, fees = m.charges ?? d.charges ?? 0, gross = m.gross_pnl ?? 0;
+  const running = d.status === "running";
+  const parts = [d.mode === "live" ? `Traded ${stock} live ${whenText(d)} with ${cap} of pretend money.`
+    : `Tested ${stock} ${whenText(d)} with ${cap} of pretend money.`];
+  if (running && d.mode === "replay") parts.push(`${Math.round((d.progress || 0) * 100)}% of the data replayed so far.`);
+  if (!n) {
+    parts.push(running ? "No trades yet." : "Made no trades: the model was never sure enough to act, so nothing was gained or lost.");
+  } else {
+    parts.push(`Made ${num.format(n)} trade${n === 1 ? "" : "s"}, won ${num.format(wins)} (${Math.round(wins / n * 100)}%).`);
+    const lead = running ? "So far" : "Ended";
+    if (net >= 0.5) parts.push(`${lead} ${rupees(net)} up after ${rupees(fees)} in fees.`);
+    else if (net <= -0.5) {
+      parts.push(`${lead} ${rupees(net)} down${fees >= 0.5 ? `, ${rupees(fees)} of it in fees` : ""}.`);
+      if (gross >= 0.5) parts.push(`The trades themselves made ${rupees(gross)}, but fees ate all of it.`);
+      else if (gross <= -0.5 && fees >= 0.5) parts.push("The trades lost money even before fees.");
+    } else parts.push(`${running ? "So far roughly" : "Ended roughly"} where it started once ${rupees(fees)} in fees were paid.`);
+  }
+  if (d.status === "stopped") parts.push("You stopped it early.");
+  if (d.status === "interrupted") parts.push("It was cut short when the app closed.");
+  if (d.status === "failed") parts.push(`It failed: ${d.error || "unknown error"}.`);
+  return parts.join(" ");
+}
+
+function shortLabel(x, d) {
+  const stock = x.instrument_name || instrumentLabel(x.exchange_segment, x.security_id);
+  const days = testedDays(d);
+  const when = !days.length ? "" : days.length === 1 ? days[0] : `${days[0]}–${days[days.length - 1]}`;
+  return [stock, when, d ? `threshold ${d.config.signal_threshold}` : ""].filter(Boolean).join(" · ");
+}
+
+function sparkline(d) {
+  const pts = d?.equity || [];
+  if (pts.length < 2) return el("div", { class: "spark-empty", text: d ? "No balance data yet" : "Loading…" });
+  const step = Math.max(1, Math.ceil(pts.length / 160));
+  const vals = pts.filter((_, i) => i % step === 0 || i === pts.length - 1).map((p) => p[1]);
+  const cap = d.config.starting_capital;
+  let lo = Math.min(cap, ...vals), hi = Math.max(cap, ...vals);
+  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  const W = 200, H = 56, P = 4;
+  const x = (i) => (i / (vals.length - 1)) * W;
+  const y = (v) => P + (1 - (v - lo) / (hi - lo)) * (H - 2 * P);
+  const yb = y(cap).toFixed(2);
+  const line = vals.map((v, i) => `${x(i).toFixed(2)},${y(v).toFixed(2)}`).join(" ");
+  const id = `ovc${++ovUid}`;
+  const last = vals[vals.length - 1];
+  const svg = svgEl("svg", { class: "spark", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img",
+    "aria-label": `Balance went from ${inr0.format(cap)} to ${inr0.format(last)}` });
+  const defs = svgEl("defs");
+  const up = svgEl("clipPath", { id: `${id}a` }); up.append(svgEl("rect", { x: 0, y: 0, width: W, height: yb }));
+  const dn = svgEl("clipPath", { id: `${id}b` }); dn.append(svgEl("rect", { x: 0, y: yb, width: W, height: H }));
+  defs.append(up, dn);
+  const area = `0,${yb} ${line} ${W},${yb}`;
+  svg.append(defs,
+    svgEl("polygon", { class: "above", points: area, "clip-path": `url(#${id}a)` }),
+    svgEl("polygon", { class: "below", points: area, "clip-path": `url(#${id}b)` }),
+    svgEl("line", { class: "base", x1: 0, x2: W, y1: yb, y2: yb, "vector-effect": "non-scaling-stroke" }),
+    svgEl("polyline", { class: "line", points: line, "vector-effect": "non-scaling-stroke" }));
+  return svg;
+}
+
+function winLossBar(d, x) {
+  const n = d?.metrics?.trades ?? x.trades ?? 0;
+  if (!n) return el("div", { class: "wl none", role: "img", "aria-label": "No trades" });
+  const w = d?.metrics?.wins ?? Math.round((x.win_rate || 0) / 100 * n);
+  const bar = el("div", { class: "wl", role: "img", "aria-label": `${w} winning and ${n - w} losing trades` },
+    el("div", { class: "w" }), el("div", { class: "l" }));
+  bar.children[0].style.width = `${w / n * 100}%`;
+  bar.children[1].style.width = `${(n - w) / n * 100}%`;
+  return bar;
+}
+
+function moneyBars(d, x) {
+  const m = d?.metrics;
+  const gross = m?.gross_pnl ?? 0, fees = m?.charges ?? x.charges ?? 0, net = m?.net_pnl ?? x.net_pnl ?? 0;
+  const scale = Math.max(Math.abs(gross), fees, Math.abs(net)) || 1;
+  const row = (label, v, cls, text, strong) => {
+    const bar = el("div", { class: `bar ${cls}` });
+    bar.style.width = `${Math.abs(v) / scale * 100}%`;
+    return [el("span", { class: strong ? "kept" : "", text: label }), el("div", { class: "track" }, bar),
+      el("span", { class: `v ${strong ? "kept" : ""}`, text })];
+  };
+  return el("div", { class: "money" },
+    ...row("Trades made", gross, gross < 0 ? "neg" : "pos", m ? signed(gross) : "…"),
+    ...row("Fees & taxes", fees, "fee", fees < 0.005 ? "none" : `${MINUS}${money(fees)}`),
+    ...row("You kept", net, net < 0 ? "neg" : "pos", signed(net), true));
+}
+
+function ovCard(x) {
+  const d = ovCache.get(x.id);
+  const v = verdictOf(d || x);
+  const winCaption = (x.trades ?? 0)
+    ? `${num.format(d?.metrics?.wins ?? Math.round((x.win_rate || 0) / 100 * x.trades))} won (solid) vs ${num.format(d?.metrics?.losses ?? x.trades - Math.round((x.win_rate || 0) / 100 * x.trades))} lost (hatched). More solid = more winners.`
+    : "No trades, so nothing won or lost.";
+  const btn = el("button", { class: "btn ov-open", type: "button", text: "Open full results →" });
+  const card = el("article", { class: `ov-card${x.id === state.selected ? " selected" : ""}`, "data-id": x.id },
+    el("div", { class: "ov-top" },
+      el("div", {}, el("div", { class: "ov-name", text: x.instrument_name || instrumentLabel(x.exchange_segment, x.security_id) }),
+        el("div", { class: "ov-sub", text: `${x.mode === "live" ? "Live" : "Replay"} · ${shortLabel(x, d).split(" · ").slice(1).join(" · ") || started(x.created)}` })),
+      el("span", { class: `verdict ${v.cls}`, text: v.text })),
+    el("p", { class: "ov-sentence", text: d ? gistSentence(d) : "Loading the summary…" }),
+    el("figure", { class: "ov-fig" }, el("div", { class: "k", text: "Balance over time" }), sparkline(d),
+      el("figcaption", { class: "caption", text: "Line above the dashed start line = you're up; below = you're down." })),
+    el("figure", { class: "ov-fig" }, el("div", { class: "k", text: "Wins vs losses" }), winLossBar(d, x),
+      el("figcaption", { class: "caption", text: winCaption })),
+    el("figure", { class: "ov-fig" }, el("div", { class: "k", text: "Where the money went" }), moneyBars(d, x),
+      el("figcaption", { class: "caption", text: "What the trades made, minus fees, is what you kept." })),
+    btn);
+  card.addEventListener("click", () => openTest(x.id));
+  return card;
+}
+
+function renderOverview(items) {
+  state.hasItems = items.length > 0;
+  state.listLoaded = true;
+  applyView();
+  if (!items.length) return;
+  const sig = JSON.stringify([state.selected, ovFilter, items.map((x) => [x.id, x.status, x.progress, x.net_pnl, x.trades, x.charges, ovCache.has(x.id)])]);
+  if (sig === ovSig) return;
+  ovSig = sig;
+  ovUid = 0;
+
+  const done = items.filter((x) => x.status !== "running");
+  const sorted = [...items].sort((a, b) => (b.net_pnl ?? 0) - (a.net_pnl ?? 0));
+  const best = sorted[0];
+  const tile = (k, v, s, cls = "") => el("div", { class: `card ${cls}` }, el("div", { class: "k", text: k }), el("div", { class: "v", text: v }), el("div", { class: "s", text: s }));
+  $("#ov-totals").replaceChildren(
+    tile("Tests run", num.format(items.length), `${items.length - done.length} still running`),
+    tile("Highest profit", signed(best.net_pnl ?? 0), shortLabel(best, ovCache.get(best.id)), "hero"));
+
+  for (const b of document.querySelectorAll(".ov-filter button")) b.setAttribute("aria-pressed", String(b.dataset.filter === ovFilter));
+  $("#ov-cards").classList.toggle("top3", ovFilter !== "all");
+  if (ovFilter === "all") {
+    $("#ov-cards-title").textContent = `All tests (${num.format(items.length)})`;
+    const newest = [...items].sort((a, b) => String(b.created).localeCompare(String(a.created)));
+    $("#ov-cards").replaceChildren(...newest.map(ovCard));
+  } else {
+    const top = sorted.filter((x) => (x.net_pnl ?? 0) >= 0.5).slice(0, 3);
+    $("#ov-cards-title").textContent = top.length < 3 ? `Profitable tests (${top.length})` : "Top 3 most profitable";
+    $("#ov-cards").replaceChildren(...(top.length ? top.map(ovCard)
+      : [el("p", { class: "ov-empty-note", text: "No test has made money yet. Choose All to see every test." })]));
+  }
+}
+
+function setOvFilter(f) {
+  ovFilter = f;
+  ovSig = "";
+  renderOverview(ovItems);
+}
+
+async function updateOverview(items) {
+  ovItems = items;
+  const ids = new Set(items.map((x) => x.id));
+  for (const id of ovCache.keys()) if (!ids.has(id)) ovCache.delete(id);
+  renderOverview(items);
+  if (ovBusy) return;
+  // Finished tests are fetched once; running ones are refreshed, and their cache entry is replaced
+  // once they finish (the list's status no longer matches the cached one).
+  const stale = items.filter((x) => { const c = ovCache.get(x.id); return !c || c.status === "running" || c.status !== x.status; });
+  if (!stale.length) return;
+  ovBusy = true;
+  try {
+    for (let i = 0; i < stale.length; i += 4) {
+      const got = await Promise.all(stale.slice(i, i + 4).map((x) => api(`/api/experiments/${x.id}`).catch(() => null)));
+      for (const d of got) if (d && ovItems.some((x) => x.id === d.id)) ovCache.set(d.id, d);
+      renderOverview(ovItems);
+    }
+  } finally { ovBusy = false; }
+}
+
+// ---- equity chart (monochrome: solid line, dashed baseline, grey fill above, hatch below) ----
+let hatchCache = null;
+function hatchPattern(ctx, ink) {
+  if (hatchCache?.ink === ink) return hatchCache.pattern;
+  const t = document.createElement("canvas");
+  t.width = t.height = 6;
+  const c = t.getContext("2d");
+  c.strokeStyle = ink; c.globalAlpha = 0.45; c.lineWidth = 1;
+  c.beginPath(); c.moveTo(0, 6); c.lineTo(6, 0); c.moveTo(-1, 1); c.lineTo(1, -1); c.moveTo(5, 7); c.lineTo(7, 5); c.stroke();
+  hatchCache = { ink, pattern: ctx.createPattern(t, "repeat") };
+  return hatchCache.pattern;
+}
+
 function drawChart(points, capital) {
   const canvas = $("#chart");
   const ctx = canvas.getContext("2d");
@@ -590,13 +1353,15 @@ function drawChart(points, capital) {
   canvas._points = null;
   if (!points.length) {
     ctx.fillStyle = color("--muted");
-    ctx.fillText("Equity appears once the experiment has processed some data.", 12, H / 2);
+    ctx.textAlign = "center";
+    ctx.fillText("The chart appears once the test has processed some data.", W / 2, H / 2);
+    canvas.setAttribute("aria-label", "Equity chart: no data yet");
     return;
   }
   const values = points.map((p) => p[1]).concat(capital);
   let lo = Math.min(...values), hi = Math.max(...values);
   if (hi - lo < 1) { lo -= 1; hi += 1; }
-  const pad = { l: 92, r: 14, t: 12, b: 26 };
+  const pad = { l: W < 420 ? 70 : 92, r: 14, t: 12, b: 26 };
   const x = (i) => pad.l + (points.length === 1 ? 0.5 : i / (points.length - 1)) * (W - pad.l - pad.r);
   const y = (v) => pad.t + (1 - (v - lo) / (hi - lo)) * (H - pad.t - pad.b);
 
@@ -607,28 +1372,42 @@ function drawChart(points, capital) {
     ctx.beginPath(); ctx.moveTo(pad.l, yy); ctx.lineTo(W - pad.r, yy); ctx.stroke();
     ctx.textAlign = "right"; ctx.fillText(inr0.format(v), pad.l - 8, yy + 4);
   }
+  // profit / loss areas between the curve and the starting-capital line
+  const yb = y(capital);
+  const area = new Path2D();
+  area.moveTo(x(0), yb);
+  points.forEach((p, i) => area.lineTo(x(i), y(p[1])));
+  area.lineTo(x(points.length - 1), yb);
+  area.closePath();
+  ctx.save(); ctx.beginPath(); ctx.rect(pad.l, 0, W, yb); ctx.clip();
+  ctx.fillStyle = color("--soft"); ctx.fill(area); ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.rect(pad.l, yb, W, H); ctx.clip();
+  ctx.fillStyle = hatchPattern(ctx, color("--ink")); ctx.fill(area); ctx.restore();
+
   // day boundaries (x is by sample, so overnight gaps do not flatten the curve)
   ctx.textAlign = "left";
   const dayOf = (ms) => new Date(ms).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
   let prev = null;
+  ctx.lineWidth = 1;
   points.forEach((p, i) => {
     const d = dayOf(p[0]);
     if (d !== prev) {
       const xx = Math.round(x(i)) + 0.5;
-      if (prev !== null) { ctx.strokeStyle = color("--line"); ctx.beginPath(); ctx.moveTo(xx, pad.t); ctx.lineTo(xx, H - pad.b); ctx.stroke(); }
+      if (prev !== null) { ctx.strokeStyle = color("--line"); ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(xx, pad.t); ctx.lineTo(xx, H - pad.b); ctx.stroke(); ctx.setLineDash([]); }
       ctx.fillStyle = color("--muted"); ctx.fillText(d, xx + 4, H - 8);
       prev = d;
     }
   });
   // starting capital baseline
-  ctx.setLineDash([4, 4]); ctx.strokeStyle = color("--muted");
-  ctx.beginPath(); ctx.moveTo(pad.l, y(capital)); ctx.lineTo(W - pad.r, y(capital)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.setLineDash([6, 4]); ctx.strokeStyle = color("--muted"); ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(pad.l, yb); ctx.lineTo(W - pad.r, yb); ctx.stroke(); ctx.setLineDash([]);
   // curve
-  const last = points[points.length - 1][1];
-  ctx.strokeStyle = last >= capital ? color("--good") : color("--bad"); ctx.lineWidth = 1.75;
+  ctx.strokeStyle = color("--ink"); ctx.lineWidth = 2;
   ctx.beginPath();
   points.forEach((p, i) => (i ? ctx.lineTo(x(i), y(p[1])) : ctx.moveTo(x(i), y(p[1]))));
   ctx.stroke();
+  const last = points[points.length - 1][1];
+  canvas.setAttribute("aria-label", `Equity chart: started at ${inr0.format(capital)}, now ${inr0.format(last)} (${last >= capital ? "profit" : "loss"} of ${inr0.format(Math.abs(last - capital))}).`);
   canvas._points = { points, x, y, pad, W };
 }
 
@@ -647,6 +1426,7 @@ $("#chart").addEventListener("mousemove", (e) => {
 });
 $("#chart").addEventListener("mouseleave", () => { $("#tip").style.display = "none"; });
 window.addEventListener("resize", () => state.detail && drawChart(state.detail.equity, state.detail.config.starting_capital));
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => state.detail && drawChart(state.detail.equity, state.detail.config.starting_capital));
 
 // ---- boot -------------------------------------------------------------------------
 function renderPills() {
@@ -654,15 +1434,16 @@ function renderPills() {
   const live = m.live;
   const days = new Set(m.sessions.map((s) => s.date)).size;
   $("#pills").replaceChildren(
-    el("span", { class: `pill ${live.available && live.connected ? "ok" : "off"}`,
-      text: !live.available ? "Live feed off (replay only)" : live.connected ? "Dhan feed connected" : "Dhan feed reconnecting" }),
-    el("span", { class: "pill", text: `${days} recorded day${days === 1 ? "" : "s"}` }),
-    el("span", { class: `pill ${m.models.length ? "" : "off"}`, text: `${m.models.length} model${m.models.length === 1 ? "" : "s"}` }));
+    el("span", { class: `pill ${!live.available ? "off" : live.connected ? "on" : "wait"}`,
+      text: !live.available ? "○ Live: off (replay only)" : live.connected ? "● Live: connected" : "◌ Live: reconnecting…" }),
+    el("span", { class: `pill ${days ? "" : "off"}`, text: `${days} recorded day${days === 1 ? "" : "s"}` }),
+    el("span", { class: `pill ${m.models.length ? "" : "off"}`, text: `${m.models.length} model file${m.models.length === 1 ? "" : "s"}` }));
 }
 
 async function refreshMeta() {
   state.meta = await api("/api/meta");
   renderPills();
+  updateStartButton();
 }
 
 async function boot() {
@@ -670,22 +1451,37 @@ async function boot() {
   const meta = state.meta;
   field("model").replaceChildren(...(meta.models.length
     ? meta.models.map((m) => el("option", { value: m, text: m }))
-    : [el("option", { value: "", text: "No models found" })]));
+    : [el("option", { value: "", text: "No .joblib model files found" })]));
   fillForm(meta.defaults);
   for (const b of form.querySelectorAll(".segmented button")) b.addEventListener("click", () => setMode(b.dataset.mode));
+  for (const b of document.querySelectorAll(".ov-filter button")) b.addEventListener("click", () => setOvFilter(b.dataset.filter));
   field("instrument").addEventListener("change", renderDays);
   $("#all-days").addEventListener("change", () => {
     for (const cb of $("#days").querySelectorAll("input")) cb.checked = $("#all-days").checked || cb.checked;
     syncDayBoxes();
   });
+  field("add_to_position").addEventListener("change", (e) => {
+    if (e.target.checked) {
+      field("exit_on_opposite").checked = true;
+      if (Number(field("hold_seconds").value) === 3) field("hold_seconds").value = 0;
+    }
+  });
+  form.addEventListener("input", (e) => e.target.removeAttribute?.("aria-invalid"));
   setMode(meta.sessions.length || !meta.live.available ? "replay" : "live");
-  await refreshList();
+  if (!meta.models.length) showFormError("No model file found. Train a RandomForest model, put its .joblib file in the portal's models folder (--models-dir), then reload this page.");
+  window.addEventListener("hashchange", route);
+  route();
+  await refreshList().catch(() => {});
   setInterval(() => refreshList().catch(() => {}), 2000);
   setInterval(() => refreshMeta().catch(() => {}), 10000);
 }
 
 boot().catch((e) => {
-  document.body.prepend(el("div", { class: "error", text: `Could not reach the engine: ${e.message}` }));
+  $("#pills").replaceChildren(el("span", { class: "pill off", text: "✕ Engine unreachable" }));
+  $("#list-loading").hidden = true;
+  $("#start").disabled = true;
+  $("#content").insertBefore(el("div", { class: "msg error banner", role: "alert",
+    text: `Could not reach the engine: ${e.message}\nCheck that python -m src.main --portal is running, then reload this page.` }), $("#view-overview"));
 });
 </script>
 </body>

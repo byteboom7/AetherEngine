@@ -1,6 +1,6 @@
-"""Walk-forward LightGBM training on recorded Parquet data.
+"""Walk-forward gradient-boosted tree training on recorded Parquet data.
 
-    python -m src.pipeline.trainer --data data --model model.txt
+    python -m src.pipeline.trainer --data data --model model.joblib
 
 Labels: the mid-price ``horizon`` seconds ahead (first tick at or after t+h,
 within the same session) versus now. Return > +threshold -> 1 (UP),
@@ -11,7 +11,16 @@ Validation is strictly chronological, never shuffled:
   * several:        expanding window, each session tested on a model trained
                     only on the sessions before it.
 Training rows whose label window reaches into the test period are purged.
-The final model is fit on all data with the median best iteration from the folds.
+
+Features are the recorded snapshot features plus the causal history features,
+which are not recorded but derived here from the recorded rows by
+``features.history.add_history`` (verified to match the live ``HistoryState``).
+History is computed on every recorded row before labelling drops any.
+
+The model is sklearn's HistGradientBoostingClassifier with balanced class weights.
+Each fold early-stops on the chronologically last slice of its training window
+(purged), never on the test set. The final model is fit on all labelled data for
+the median best iteration count of the folds and saved with joblib.
 """
 
 from __future__ import annotations
@@ -25,14 +34,17 @@ from pathlib import Path
 from typing import Final
 from zoneinfo import ZoneInfo
 
-import lightgbm as lgb
+import joblib
 import numpy as np
 import polars as pl
 from rich.console import Console
 from rich.table import Table
+from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import balanced_accuracy_score, confusion_matrix
+from sklearn.utils.class_weight import compute_class_weight
 
-from ..features.calculator import MODEL_FEATURES
+from ..features.calculator import MODEL_FEATURES, SNAPSHOT_MODEL_FEATURES
+from ..features.history import SOURCE_COLUMNS, add_history, top_levels
 
 logger = logging.getLogger(__name__)
 
@@ -52,22 +64,32 @@ class TrainConfig:
     split_time: time = time(13, 0)
     security_id: int | None = None
     signal_threshold: float = 0.70
-    validation_frac: float = 0.15
-    max_estimators: int = 2_000
-    early_stopping_rounds: int = 100
+    validation_frac: float = 0.15  # last slice of each training window, for early stopping
+    learning_rate: float = 0.05
+    max_iter: int = 1_000
+    max_leaf_nodes: int = 31
+    min_samples_leaf: int = 200
+    l2_regularization: float = 1.0
+    n_iter_no_change: int = 30
+    seed: int = 42
 
 
 def load_recordings(data_dir: Path, security_id: int | None = None) -> pl.DataFrame:
     files = sorted(data_dir.rglob("*.parquet"))
     if not files:
         raise FileNotFoundError(f"No Parquet files under {data_dir}")
-    lf = pl.scan_parquet(files).select("recv_ns", "security_id", "mid_price", *MODEL_FEATURES)
+    snapshot = [c for c in SNAPSHOT_MODEL_FEATURES if c not in SOURCE_COLUMNS]
+    lf = pl.scan_parquet(files).select(
+        *(c for c in SOURCE_COLUMNS if c not in ("bid_px", "bid_qty", "ask_px", "ask_qty")),
+        *snapshot, *top_levels(),
+    )
     if security_id is not None:
         lf = lf.filter(pl.col("security_id") == security_id)
-    df = lf.sort("recv_ns").collect()
+    df = lf.collect()  # files sorted by name = recording order, which add_history keeps for equal timestamps
     if df.is_empty():
         raise ValueError(f"No rows for security {security_id} in {data_dir}")
-    return df.with_columns(
+    df = add_history(df).drop("bid_px", "bid_qty", "ask_px", "ask_qty").sort("recv_ns", maintain_order=True)
+    return df.select("recv_ns", "security_id", "mid_price", *MODEL_FEATURES).with_columns(
         session=pl.from_epoch("recv_ns", time_unit="ns")
         .dt.replace_time_zone("UTC")
         .dt.convert_time_zone("Asia/Kolkata")
@@ -123,46 +145,34 @@ def make_folds(df: pl.DataFrame, cfg: TrainConfig) -> list[tuple[str, int]]:
 
 
 def _matrix(df: pl.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    """Features and class indices (0 = DOWN, 1 = FLAT, 2 = UP).
-
-    Labels are encoded here rather than by LGBMClassifier: LightGBM 4.7's
-    eval_X/eval_y path skips the classifier's label encoding, so -1 labels
-    would reach the validation set unencoded and corrupt early stopping.
-    """
+    """Features and class indices (0 = DOWN, 1 = FLAT, 2 = UP)."""
     return df.select(MODEL_FEATURES).to_numpy(), df["label"].to_numpy().astype(np.int64) + 1
 
 
-def _new_model(n_estimators: int) -> lgb.LGBMClassifier:
-    return lgb.LGBMClassifier(
-        objective="multiclass",
+def _new_model(cfg: TrainConfig, max_iter: int, early_stopping: bool) -> HistGradientBoostingClassifier:
+    return HistGradientBoostingClassifier(
+        learning_rate=cfg.learning_rate,
+        max_iter=max_iter,
+        max_leaf_nodes=cfg.max_leaf_nodes,
+        min_samples_leaf=cfg.min_samples_leaf,
+        l2_regularization=cfg.l2_regularization,
         class_weight="balanced",
-        n_estimators=n_estimators,
-        learning_rate=0.03,
-        num_leaves=31,
-        min_child_samples=200,
-        subsample=0.8,
-        subsample_freq=1,
-        colsample_bytree=0.8,
-        reg_lambda=1.0,
-        verbose=-1,
+        early_stopping=early_stopping,
+        n_iter_no_change=cfg.n_iter_no_change,
+        random_state=cfg.seed,
     )
 
 
-def _fit_with_early_stopping(train: pl.DataFrame, cfg: TrainConfig, purge_ns: int) -> lgb.LGBMClassifier:
+def _fit_with_early_stopping(train: pl.DataFrame, cfg: TrainConfig, purge_ns: int) -> HistGradientBoostingClassifier:
     # Early stopping on the chronologically last slice of the training window, never on the test set.
     cut = train["recv_ns"][int(len(train) * (1 - cfg.validation_frac))]
     inner, val = purged_split(train, cut, purge_ns)
     x_in, y_in = _matrix(inner)
     x_val, y_val = _matrix(val)
-    model = _new_model(cfg.max_estimators)
-    model.fit(
-        x_in, y_in,
-        eval_X=(x_val,),
-        eval_y=(y_val,),
-        feature_name=list(MODEL_FEATURES),
-        callbacks=[lgb.early_stopping(cfg.early_stopping_rounds, verbose=False)],
-    )
-    return model
+    # The validation loss is weighted like the training loss (class_weight="balanced" on the inner slice).
+    weights = compute_class_weight("balanced", classes=np.arange(len(CLASSES)), y=y_in)
+    model = _new_model(cfg, cfg.max_iter, early_stopping=True)
+    return model.fit(x_in, y_in, X_val=x_val, y_val=y_val, sample_weight_val=weights[y_val])
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,10 +189,10 @@ class FoldResult:
     confusion: np.ndarray
 
 
-def evaluate(name: str, model: lgb.LGBMClassifier, train_rows: int, test: pl.DataFrame,
+def evaluate(name: str, model: HistGradientBoostingClassifier, train_rows: int, test: pl.DataFrame,
              signal_threshold: float) -> FoldResult:
     x, y = _matrix(test)
-    proba = model.booster_.predict(x)  # same path as live inference; columns DOWN, FLAT, UP
+    proba = model.predict_proba(x)  # columns DOWN, FLAT, UP
     pred = proba.argmax(axis=1)
     long_mask = proba[:, 2] > signal_threshold
     short_mask = proba[:, 0] > signal_threshold
@@ -190,7 +200,7 @@ def evaluate(name: str, model: lgb.LGBMClassifier, train_rows: int, test: pl.Dat
         name=name,
         train_rows=train_rows,
         test_rows=len(test),
-        best_iteration=model.best_iteration_ or model.n_estimators,
+        best_iteration=int(model.n_iter_),
         balanced_accuracy=balanced_accuracy_score(y, pred),
         long_signals=int(long_mask.sum()),
         long_precision=float((y[long_mask] == 2).mean()) if long_mask.any() else float("nan"),
@@ -204,7 +214,7 @@ def _has_all_classes(df: pl.DataFrame) -> bool:
     return df["label"].n_unique() == len(CLASSES)
 
 
-def train(cfg: TrainConfig, console: Console) -> lgb.Booster:
+def train(cfg: TrainConfig, console: Console) -> HistGradientBoostingClassifier:
     df = add_labels(load_recordings(cfg.data_dir, cfg.security_id), cfg)
     if df["security_id"].n_unique() > 1:
         console.print(
@@ -231,24 +241,22 @@ def train(cfg: TrainConfig, console: Console) -> lgb.Booster:
             f"classes {sorted(df['label'].unique().to_list())}. Record more data."
         )
     if results:
-        n_estimators = max(1, int(statistics.median(r.best_iteration for r in results)))
+        n_iter = max(1, int(statistics.median(r.best_iteration for r in results)))
         x, y = _matrix(df)
-        final = _new_model(n_estimators)
-        final.fit(x, y, feature_name=list(MODEL_FEATURES))
+        final = _new_model(cfg, n_iter, early_stopping=False).fit(x, y)
     else:
         console.print("[yellow]No usable validation folds; early-stopping on the last slice of all data.[/]")
         final = _fit_with_early_stopping(df, cfg, purge_ns)
-        n_estimators = final.best_iteration_ or final.n_estimators
-
     if tuple(final.classes_) != tuple(range(len(CLASSES))):
         raise RuntimeError(f"Unexpected class order {final.classes_}")
     cfg.model_path.parent.mkdir(parents=True, exist_ok=True)
-    final.booster_.save_model(str(cfg.model_path), num_iteration=n_estimators)
+    joblib.dump({"model": final, "features": list(MODEL_FEATURES)}, cfg.model_path, compress=3)
     console.print(
-        f"[green]Saved final model ({n_estimators} rounds, {len(df):,} rows) to {cfg.model_path}[/]"
+        f"[green]Saved final model ({final.n_iter_} boosting iterations, {len(df):,} rows, "
+        f"{cfg.model_path.stat().st_size / 1e6:,.1f} MB) to {cfg.model_path}[/]"
     )
-    _print_importance(final.booster_, console)
-    return final.booster_
+    _print_importance(final, console)
+    return final
 
 
 def _print_label_summary(df: pl.DataFrame, console: Console) -> None:
@@ -265,13 +273,13 @@ def _print_folds(results: list[FoldResult], threshold: float, console: Console) 
     if not results:
         return
     table = Table(title=f"Walk-forward out-of-sample results (signal threshold {threshold:.2f})")
-    for col in ("Test fold", "Train rows", "Test rows", "Rounds", "Bal. acc",
+    for col in ("Test fold", "Train rows", "Test rows", "Iters", "Bal. acc",
                 "LONG n", "LONG prec", "SHORT n", "SHORT prec"):
         table.add_column(col, justify="right")
     pct = lambda v: "-" if np.isnan(v) else f"{v:.1%}"  # noqa: E731
     for r in results:
         table.add_row(
-            r.name, f"{r.train_rows:,}", f"{r.test_rows:,}", str(r.best_iteration),
+            r.name, f"{r.train_rows:,}", f"{r.test_rows:,}", f"{r.best_iteration}",
             f"{r.balanced_accuracy:.3f}", f"{r.long_signals:,}", pct(r.long_precision),
             f"{r.short_signals:,}", pct(r.short_precision),
         )
@@ -287,22 +295,27 @@ def _print_folds(results: list[FoldResult], threshold: float, console: Console) 
     console.print("Balanced accuracy of a random guess is 0.333.")
 
 
-def _print_importance(booster: lgb.Booster, console: Console) -> None:
-    gain = booster.feature_importance(importance_type="gain")
+def _print_importance(model: HistGradientBoostingClassifier, console: Console) -> None:
+    # HistGradientBoostingClassifier has no feature_importances_; sum the split gains of its trees.
+    gain = np.zeros(len(MODEL_FEATURES))
+    for iteration in model._predictors:
+        for tree in iteration:
+            splits = tree.nodes[~tree.nodes["is_leaf"].astype(bool)]
+            np.add.at(gain, splits["feature_idx"], splits["gain"])
     order = np.argsort(gain)[::-1]
     total = gain.sum() or 1.0
-    table = Table(title="Feature importance (gain)")
+    table = Table(title="Feature importance (share of total split gain)")
     table.add_column("Feature")
     table.add_column("Share", justify="right")
     for i in order:
-        table.add_row(booster.feature_name()[i], f"{gain[i] / total:.1%}")
+        table.add_row(MODEL_FEATURES[i], f"{gain[i] / total:.1%}")
     console.print(table)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data", type=Path, default=Path("data"), help="recorder output directory")
-    parser.add_argument("--model", type=Path, default=Path("model.txt"))
+    parser.add_argument("--model", type=Path, default=Path("model.joblib"))
     parser.add_argument("--security-id", type=int, default=None, help="train on one instrument only")
     parser.add_argument("--horizon", type=float, default=3.0, help="label look-ahead in seconds")
     parser.add_argument("--threshold-pct", type=float, default=0.01, help="UP/DOWN move threshold in percent")

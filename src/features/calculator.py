@@ -11,6 +11,13 @@ Features (in FEATURE_NAMES order):
 Absolute price levels (mid_price, micro_price) are recorded and displayed but
 excluded from MODEL_FEATURES: they drift from day to day, so a tree model
 would learn price regimes rather than book shape.
+
+``compute_features`` is stateless and gives the snapshot vector above, which is what
+the recorder stores. ``FeatureCalculator`` adds the causal history features from
+``history`` (order flow, recent changes, returns, activity) per instrument, giving
+the live vector aligned with LIVE_FEATURE_NAMES. History features are not recorded:
+the trainer and replay derive them from the recorded rows with ``history.add_history``,
+which matches ``HistoryState`` row for row.
 """
 
 from __future__ import annotations
@@ -19,7 +26,8 @@ from typing import Final
 
 import numpy as np
 
-from .orderbook import OrderBook
+from .history import HISTORY_FEATURES, HistoryState
+from .orderbook import BookKey, OrderBook
 
 FEATURE_NAMES: Final[tuple[str, ...]] = (
     "spread", "spread_bps", "mid_price", "micro_price", "micro_offset_bps",
@@ -30,10 +38,16 @@ FEATURE_NAMES: Final[tuple[str, ...]] = (
 )
 FEATURE_INDEX: Final[dict[str, int]] = {name: i for i, name in enumerate(FEATURE_NAMES)}
 
-MODEL_FEATURES: Final[tuple[str, ...]] = tuple(
+SNAPSHOT_MODEL_FEATURES: Final[tuple[str, ...]] = tuple(
     n for n in FEATURE_NAMES if n not in ("mid_price", "micro_price")
 )
-MODEL_FEATURE_INDEX: Final = np.array([FEATURE_INDEX[n] for n in MODEL_FEATURES], dtype=np.intp)
+
+# The live vector: the snapshot features followed by the history features.
+LIVE_FEATURE_NAMES: Final[tuple[str, ...]] = FEATURE_NAMES + HISTORY_FEATURES
+LIVE_FEATURE_INDEX: Final[dict[str, int]] = {name: i for i, name in enumerate(LIVE_FEATURE_NAMES)}
+
+MODEL_FEATURES: Final[tuple[str, ...]] = SNAPSHOT_MODEL_FEATURES + HISTORY_FEATURES
+MODEL_FEATURE_INDEX: Final = np.array([LIVE_FEATURE_INDEX[n] for n in MODEL_FEATURES], dtype=np.intp)
 
 # Upper edges of the spectrum bands as a fraction of mid; anything further out is ignored.
 BAND_EDGES: Final = np.array([0.0005, 0.0015, 0.0050])
@@ -86,3 +100,30 @@ def compute_features(book: OrderBook) -> np.ndarray | None:
     for i in range(len(BAND_EDGES)):
         x[14 + i] = _imbalance(bid_bands[i], ask_bands[i])
     return x
+
+
+class FeatureCalculator:
+    """Live features for every instrument: snapshot plus per-instrument history.
+
+    Call ``compute`` once per book update, in arrival order. Untradeable books return
+    None and leave the history untouched, matching the recorder, which only stores
+    tradeable rows.
+    """
+
+    def __init__(self) -> None:
+        self._history: dict[BookKey, HistoryState] = {}
+
+    def compute(self, book: OrderBook, recv_ns: int | None = None) -> np.ndarray | None:
+        """Live vector aligned with LIVE_FEATURE_NAMES. ``recv_ns`` defaults to
+        ``book.last_update_ns``, the timestamp the recorder stores."""
+        x = compute_features(book)
+        if x is None:
+            return None
+        state = self._history.get(book.key)
+        if state is None:
+            state = self._history[book.key] = HistoryState()
+        h = state.update(
+            book.last_update_ns if recv_ns is None else recv_ns, float(x[2]), x, FEATURE_INDEX,
+            book.bid_px, book.bid_qty, book.ask_px, book.ask_qty,
+        )
+        return np.concatenate((x, h))
