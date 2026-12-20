@@ -31,10 +31,12 @@ from .binary_parser import (
     parse_frame,
     push_latest,
 )
+from .token_api import fetch_token
 
 logger = logging.getLogger(__name__)
 
 DEPTH_ENDPOINT: Final = "wss://depth-api-feed.dhan.co/twentydepth"
+DEFAULT_TOKEN_URL: Final = "https://tools-website-m58b.vercel.app/api/dhan/token"
 SUBSCRIBE_TWENTY_DEPTH: Final = 23
 DISCONNECT_REQUEST: Final = 12
 MAX_INSTRUMENTS: Final = 50
@@ -78,7 +80,11 @@ class FeedConfig:
 
     @classmethod
     def from_env(cls) -> FeedConfig:
-        """Build from DHAN_CLIENT_ID, DHAN_ACCESS_TOKEN and DHAN_INSTRUMENTS (SEG:ID,...)."""
+        """Build from DHAN_INSTRUMENTS (SEG:ID,...) and Dhan credentials.
+
+        Credentials are DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN when the token is set;
+        otherwise today's token is fetched (blocking) using PROFNITT_API_KEY.
+        """
         from dotenv import load_dotenv
 
         load_dotenv()
@@ -89,9 +95,15 @@ class FeedConfig:
             if not sep:
                 raise ValueError(f"Expected SEGMENT:SECURITY_ID, got {pair!r}")
             instruments.append(Instrument(segment.strip(), security_id.strip()))
+        client_id = os.environ.get("DHAN_CLIENT_ID", "")
+        access_token = os.environ.get("DHAN_ACCESS_TOKEN", "")
+        api_key = os.environ.get("PROFNITT_API_KEY", "")
+        if not access_token and api_key:
+            token = fetch_token(os.environ.get("PROFNITT_TOKEN_URL") or DEFAULT_TOKEN_URL, api_key)
+            client_id, access_token = token.client_id, token.access_token
         return cls(
-            client_id=os.environ.get("DHAN_CLIENT_ID", ""),
-            access_token=os.environ.get("DHAN_ACCESS_TOKEN", ""),
+            client_id=client_id,
+            access_token=access_token,
             instruments=tuple(instruments),
         )
 

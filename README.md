@@ -131,14 +131,14 @@ pip install -r requirements-dev.txt   # Optional: for tests & report building
 ```
 
 ### 2. Configure Credentials
-Copy `.env.example` to `.env` and insert your Dhan credentials:
+Copy `.env.example` to `.env` and insert your ProfNITT API key, or your own Dhan credentials:
 ```bash
 cp .env.example .env
 ```
 Edit `.env`:
 ```ini
-DHAN_CLIENT_ID=your_client_id_here
-DHAN_ACCESS_TOKEN=your_access_token_here
+PROFNITT_API_KEY=pn_dhan_your_key_here
+# or: DHAN_CLIENT_ID=... and DHAN_ACCESS_TOKEN=...
 
 # Up to 50 instruments per connection
 DHAN_INSTRUMENTS=NSE_EQ:1333,NSE_EQ:11536,NSE_EQ:1594,NSE_EQ:2885,NSE_EQ:10999,NSE_EQ:317,NSE_EQ:15083,NSE_EQ:1922
@@ -155,6 +155,19 @@ python -m src.main --record --data-dir data
 ```
 * Partitions are organized chronologically: `data/<IST_DATE>/part-<recv_ns>.parquet`.
 * Safe shutdown via `Ctrl+C` cleanly flushes memory buffers to disk.
+
+#### Automatic daily collection
+Set `PROFNITT_API_KEY` in `.env`, then collect one full session unattended:
+```bash
+python -m src.collect
+```
+It waits for 09:15 IST, fetches that day's Dhan token, records until 15:30 and exits. It reconnects with a fresh token if the feed stalls or rejects the session, and writes nothing on market holidays. Logs go to `logs/`.
+
+On Windows, schedule it for every weekday at 09:05 (the PC clock must be on IST, and you must be signed in; a locked screen is fine):
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\schedule_collector.ps1          # install or update
+powershell -ExecutionPolicy Bypass -File scripts\schedule_collector.ps1 -Remove  # uninstall
+```
 
 ### 2. Train the Model
 Fit a walk-forward purged RandomForest model on recorded Parquet sessions:

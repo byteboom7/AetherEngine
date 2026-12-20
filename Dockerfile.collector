@@ -1,0 +1,14 @@
+# Unattended depth recorder (src.collect). Run as a Railway cron service; see railway.collector.json.
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt tzdata
+
+COPY src/ src/
+
+# /data is the persistent volume. Credentials come from service variables, never the image.
+CMD ["python", "-m", "src.collect", "--data-dir", "/data", "--log-dir", "/data/logs"]

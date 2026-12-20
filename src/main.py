@@ -34,6 +34,7 @@ from rich.table import Table
 from rich.text import Text
 
 from .feed.binary_parser import DisconnectNotice, ExchangeSegment, FeedMessage
+from .feed.token_api import TokenError
 from .feed.websocket_client import DepthFeedClient, FeedConfig, FeedFatalError, FeedStats
 from .features.calculator import FEATURE_INDEX as F
 from .features.calculator import FeatureCalculator
@@ -507,6 +508,9 @@ def main() -> None:
         asyncio.run(run(args, console, events))
     except FeedFatalError as exc:
         console.print(f"[bold red]Feed rejected the session:[/] {exc}")
+        sys.exit(1)
+    except TokenError as exc:
+        console.print(f"[bold red]Could not get a Dhan token:[/] {exc}")
         sys.exit(1)
     except (ValueError, FileNotFoundError) as exc:
         console.print(f"[bold red]Configuration error:[/] {exc}")

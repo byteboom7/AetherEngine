@@ -10,6 +10,9 @@
 *.key
 *.token
 
+# Collector logs
+logs/
+
 # Python Virtual Environments
 .venv/
 venv/
